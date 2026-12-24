@@ -6,8 +6,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSocketNotifier>
 #include <unistd.h>
+#include <utility>
 
 namespace
 {
@@ -37,16 +39,26 @@ FileClient::~FileClient()
 
 void FileClient::stop()
 {
-    cancel();
+    // A dead or failed child cannot consume a cancellation message.
+    active = false;
+    current = 0;
+    timeout.stop();
     idle.stop();
-    if (!process)
+    auto *child = std::exchange(process, nullptr);
+    if (!child)
         return;
-    process->disconnect(this);
-    process->kill();
-    connect(process, &QProcess::finished, process, &QObject::deleteLater);
-    if (process->state() == QProcess::NotRunning)
-        process->deleteLater();
-    process = nullptr;
+    child->disconnect(this);
+    if (child->state() == QProcess::NotRunning) {
+        child->deleteLater();
+        return;
+    }
+    connect(child, &QProcess::finished, child, &QObject::deleteLater);
+    // An in-flight start can fail without emitting finished().
+    connect(child, &QProcess::errorOccurred, child, [child](auto code) {
+        if (code == QProcess::FailedToStart)
+            child->deleteLater();
+    });
+    child->kill();
 }
 
 void FileClient::setExclusions(const QStringList &paths)
@@ -70,9 +82,15 @@ void FileClient::cancel()
 
 void FileClient::search(const QString &text, quint64 generation, const QString &app)
 {
+    current = generation;
+    active = true;
+    idle.stop();
+    timeout.start(3000);
     if (!process) {
         process = new QProcess(this);
         auto *child = process;
+        // Avoid accumulating unconsumed diagnostics in a long-lived worker.
+        child->setProcessChannelMode(QProcess::ForwardedErrorChannel);
         connect(child, &QProcess::readyReadStandardOutput, this, [this, child] {
             while (child == process && child->canReadLine()) {
                 const auto object = QJsonDocument::fromJson(child->readLine()).object();
@@ -109,12 +127,13 @@ void FileClient::search(const QString &text, quint64 generation, const QString &
             if (code == QProcess::FailedToStart)
                 failure();
         });
+        // Failure to allocate a pipe can emit FailedToStart inside start().
+        // Its error handler can discard the client or immediately retry.
+        const QPointer<FileClient> guard(this);
         child->start(QCoreApplication::applicationDirPath() + "/ray", {"--file-worker"});
+        if (!guard || child != process)
+            return;
     }
-    current = generation;
-    active = true;
-    idle.stop();
-    timeout.start(3000);
     process->write(encode({{"id", QString::number(current)},
                            {"text", text},
                            {"app", app},

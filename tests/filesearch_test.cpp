@@ -9,6 +9,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 class FileSearchTest : public QObject
@@ -173,6 +174,30 @@ private Q_SLOTS:
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last()[1].value<QList<Result>>().size(), 2);
         QVERIFY(QFile::remove(QDir::home().filePath(".local/share/recently-used.xbel")));
+    }
+
+    void workerStartupFailure()
+    {
+        FileClient client;
+        QSignalSpy rows(&client, &FileClient::ready);
+        QSignalSpy errors(&client, &FileClient::error);
+        // Exhaust this test process's file descriptors only while Qt starts
+        // the child. Creating the worker's pipes should fail synchronously.
+        struct rlimit previous;
+        QVERIFY(::getrlimit(RLIMIT_NOFILE, &previous) == 0);
+        auto limit = previous;
+        limit.rlim_cur = 3;
+        QVERIFY(::setrlimit(RLIMIT_NOFILE, &limit) == 0);
+        client.search("report", 1);
+        QVERIFY(::setrlimit(RLIMIT_NOFILE, &previous) == 0);
+        QTRY_COMPARE(errors.size(), 1);
+        QVERIFY(!client.isSearching());
+        QVERIFY(rows.isEmpty());
+        client.search("report", 2);
+        QVERIFY(rows.wait(3500));
+        QCOMPARE(rows.last()[0].toULongLong(), 2);
+        QCOMPARE(rows.last()[1].value<QList<Result>>().size(), 2);
+        QCOMPARE(errors.size(), 1);
     }
 
     void unusableRecentDocuments()
