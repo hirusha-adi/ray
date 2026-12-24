@@ -3,15 +3,18 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
 #include <algorithm>
 #include <optional>
+#include <unistd.h>
 
 namespace
 {
@@ -19,6 +22,16 @@ constexpr auto insensitive = QRegularExpression::CaseInsensitiveOption;
 constexpr int maxSeconds = 365 * 86400;
 constexpr int maxCount = 256;
 constexpr int maxLength = 500;
+constexpr int maxBytes = 2 * 1024 * 1024;
+constexpr qint64 maxDue = 253402300799999; // End of year 9999 UTC.
+
+bool usableLocation(const QString &path)
+{
+    // A FIFO in the data directory would block the GUI before the tray starts.
+    const QFileInfo info(path);
+    return !path.isEmpty() && !QFileInfo(info.absolutePath()).isSymLink() && !info.isSymLink() &&
+           (!info.exists() || (info.isFile() && info.ownerId() == geteuid()));
+}
 
 QString when(qint64 ms)
 {
@@ -66,25 +79,33 @@ bool fuzzy(const QString &text, const QString &needle)
 
 Reminders::Reminders(QObject *parent) : QObject(parent)
 {
-    path = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/ray/reminders.json";
+    const auto data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    if (!data.isEmpty())
+        path = data + "/ray/reminders.json";
+    readOnly = !usableLocation(path);
     QFile file(path);
-    if (file.exists()) {
-        if (!file.open(QIODevice::ReadOnly) || file.size() > 2 * 1024 * 1024) {
+    if (!readOnly && file.exists()) {
+        if (!file.open(QIODevice::ReadOnly) || file.size() > maxBytes) {
             readOnly = true;
         } else {
-            const auto doc = QJsonDocument::fromJson(file.readAll());
+            const auto bytes = file.read(maxBytes + 1);
+            const auto doc = QJsonDocument::fromJson(bytes);
             const auto list = doc.array();
-            readOnly = !doc.isArray() || list.size() > maxCount;
+            readOnly = bytes.size() > maxBytes || file.error() != QFileDevice::NoError || !doc.isArray() ||
+                       list.size() > maxCount;
+            QSet<QUuid> ids;
             for (auto value : list) {
                 auto obj = value.toObject();
                 Entry entry{obj["id"].toString(), obj["text"].toString(), obj["due"].toInteger(),
                             obj["timer"].toBool()};
-                if (readOnly || QUuid(entry.id).isNull() || entry.text.isEmpty() || entry.text.size() > maxLength ||
-                    entry.due <= 0 || !obj["timer"].isBool()) {
+                const QUuid id(entry.id);
+                if (readOnly || id.isNull() || ids.contains(id) || entry.text.isEmpty() ||
+                    entry.text.size() > maxLength || entry.due <= 0 || entry.due > maxDue || !obj["timer"].isBool()) {
                     readOnly = true;
                     entries.clear();
                     break;
                 }
+                ids.insert(id);
                 entries.append(entry);
             }
         }
@@ -107,9 +128,9 @@ bool Reminders::save()
         list.append(QJsonObject{{"id", e.id}, {"text", e.text}, {"due", e.due}, {"timer", e.timer}});
     QSaveFile file(path);
     auto bytes = QJsonDocument(list).toJson(QJsonDocument::Compact);
-    if (!readOnly && QDir().mkpath(QFileInfo(path).absolutePath()) && file.open(QIODevice::WriteOnly) &&
-        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) && file.write(bytes) == bytes.size() &&
-        file.commit())
+    if (!readOnly && usableLocation(path) && QDir().mkpath(QFileInfo(path).absolutePath()) &&
+        file.open(QIODevice::WriteOnly) && file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) &&
+        file.write(bytes) == bytes.size() && file.commit())
         return true;
     Q_EMIT notify("Could not save reminders. Check the permissions and free space in your data folder.");
     return false;

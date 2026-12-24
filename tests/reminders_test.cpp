@@ -1,5 +1,11 @@
 #include "reminders.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QUuid>
 #include <QtTest>
+#include <limits>
+#include <sys/stat.h>
 
 class RemindersTest : public QObject
 {
@@ -88,6 +94,63 @@ private Q_SLOTS:
         QVERIFY(!messages.isEmpty());
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), "broken");
+    }
+
+    void invalidRecords()
+    {
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        const QJsonObject item{{"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                               {"text", "fixture"},
+                               {"timer", false},
+                               {"due", QDateTime::currentMSecsSinceEpoch() + 60000}};
+        auto overflow = item;
+        overflow["due"] = std::numeric_limits<qint64>::max();
+        for (const auto &list : {QJsonArray{item, item}, QJsonArray{overflow}}) {
+            const auto bytes = QJsonDocument(list).toJson();
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(bytes), bytes.size());
+            file.close();
+            Reminders r;
+            QVERIFY(r.match("/reminders").isEmpty());
+            QSignalSpy messages(&r, &Reminders::notify);
+            QTRY_COMPARE(messages.size(), 1);
+            QVERIFY(messages.first().first().toString().contains("Could not read"));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), bytes);
+        }
+    }
+
+    void specialFile()
+    {
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QVERIFY(::mkfifo(QFile::encodeName(path).constData(), 0600) == 0);
+        Reminders r;
+        QSignalSpy messages(&r, &Reminders::notify);
+        QTRY_COMPARE(messages.size(), 1);
+        QVERIFY(messages.first().first().toString().contains("Could not read"));
+        QVERIFY(r.match("/reminders").isEmpty());
+    }
+
+    void saveLocationChanges()
+    {
+        Reminders r;
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile other(path + ".other");
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        QCOMPARE(other.write("untouched"), 9);
+        other.close();
+        QVERIFY(other.link(path));
+        QSignalSpy messages(&r, &Reminders::notify);
+        r.activate(r.match("timer 1h").value(0));
+        QCOMPARE(messages.size(), 1);
+        QVERIFY(messages.first().first().toString().contains("Could not save"));
+        QVERIFY(r.match("/reminders").isEmpty());
+        QVERIFY(other.open(QIODevice::ReadOnly));
+        QCOMPARE(other.readAll(), "untouched");
+        QVERIFY(QFile::remove(path));
+        QVERIFY(r.activate(r.match("timer 1h").value(0)));
+        QCOMPARE(r.match("/reminders").size(), 1);
     }
 };
 
