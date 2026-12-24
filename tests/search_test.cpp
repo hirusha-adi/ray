@@ -96,6 +96,36 @@ private slots:
         search.query("Dolphin", Search::All);
         QCOMPARE(rows.value(0).title, "Dolphin");
     }
+    void scriptShortcuts()
+    {
+        QFile script(QDir::home().filePath("example.sh"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("printf ran > marker\n");
+        script.close();
+        const auto marker = QDir::home().filePath("marker");
+        search.options.setValue("scripts", QVariantMap{{"@test", "~/example.sh"}, {"@test-next", "~/other.sh"}});
+        search.query("@", Search::All);
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(first(), "complete:@test");
+        QVERIFY(!search.activateScript(rows.first()));
+        search.query("@TEST", Search::All);
+        QCOMPARE(first(), "script:@test");
+        const Result exact = rows.first();
+        search.query("@test anything", Search::All);
+        QTest::qWait(225);
+        QVERIFY(rows.isEmpty());
+        QVERIFY(!search.activateScript(exact));
+        search.query("@test", Search::Apps);
+        QVERIFY(!first().startsWith("script:"));
+        search.query("/actions @test", Search::All);
+        QCOMPARE(first(), "script:@test");
+        QVERIFY(!QFileInfo::exists(marker));
+        QVERIFY(search.activateScript(rows.first()));
+        QTRY_VERIFY(QFileInfo::exists(marker));
+        search.options.remove("scripts");
+        QVERIFY(!search.activateScript(exact));
+    }
+
     void fileWorker()
     {
         const QString path = QDir::home().filePath("two words +.txt");

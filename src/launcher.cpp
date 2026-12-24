@@ -1,6 +1,7 @@
 #include "launcher.h"
 #include "actions.h"
 #include "preview.h"
+#include "scripts.h"
 #include <KApplicationTrader>
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/OpenFileManagerWindowJob>
@@ -214,7 +215,8 @@ public:
              fontAt(15, QFont::DemiBold), "#f5f6fc");
         if (detail)
             draw(item.subtitle, QRect(r.x() + 60, r.y() + 27, available, 20), fontAt(13),
-                 active ? "#e1e5ec" : "#d1d4dc", item.category == "Files" ? Qt::ElideMiddle : Qt::ElideRight);
+                 active ? "#e1e5ec" : "#d1d4dc",
+                 item.category == "Files" || item.category == "Scripts" ? Qt::ElideMiddle : Qt::ElideRight);
         p->restore();
     }
 
@@ -770,11 +772,13 @@ void Launcher::updateFooter()
         hint = key("↑ ↓") + "Browse &nbsp; " + key("Esc") + "Back";
     else if (row.category == "History")
         hint = key("↑ ↓") + "Browse &nbsp; " + key("↵") + (row.id == "history-more" ? "Load more" : "Revisit");
+    else if (row.id.startsWith("complete:"))
+        hint = key("↑ ↓") + "Browse &nbsp; " + key("↵") + "Complete";
     else if (row.id.isEmpty())
         hint = key("Esc") + "Close";
     else {
         if (target.id.isEmpty()) {
-            if (row.category == "Files")
+            if (row.category == "Files" || row.id.startsWith("script:"))
                 hint = key("Ctrl Space") + "Preview &nbsp; ";
             else if (row.category == "Applications" || row.id.startsWith("builtin:") || row.id.startsWith("action:")) {
                 auto alias = engine.aliasFor(row.id);
@@ -823,7 +827,8 @@ void Launcher::quickActions()
 {
     if (!target.id.isEmpty())
         return back();
-    if (engine.viewingHistory() || current().id.isEmpty() || !aliasTarget.id.isEmpty())
+    if (engine.viewingHistory() || current().id.isEmpty() || current().id.startsWith("complete:") ||
+        !aliasTarget.id.isEmpty())
         return;
     target = current();
     contextual = engine.context(target);
@@ -837,7 +842,8 @@ void Launcher::previewItem()
 {
     if (!preview->isHidden())
         return back();
-    if (engine.viewingHistory() || current().id.isEmpty() || !target.id.isEmpty())
+    if (engine.viewingHistory() || current().id.isEmpty() || current().id.startsWith("complete:") ||
+        !target.id.isEmpty())
         return;
     engine.record(current(), "Previewed");
     navigating = true;
@@ -845,7 +851,12 @@ void Launcher::previewItem()
     list->hide();
     preview->show();
     heading->setText("Preview");
-    preview->display(current());
+    auto item = current();
+    if (item.id.startsWith("script:")) {
+        item.category = "Files";
+        item.payload = Scripts::path(item.payload);
+    }
+    preview->display(item);
     updateFooter();
 }
 
@@ -1074,6 +1085,13 @@ void Launcher::execute(Result row)
             return hide();
         }
         row = target;
+    }
+    if (row.id.startsWith("complete:"))
+        return edit(row.title);
+    if (row.category == "Scripts") {
+        if (engine.activateScript(row))
+            hide();
+        return;
     }
     if (row.id.startsWith("reminder:")) {
         if (engine.activateReminder(row)) {

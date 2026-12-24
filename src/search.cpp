@@ -5,6 +5,7 @@
 #include "desktopsearch.h"
 #include "fileclient.h"
 #include "reminders.h"
+#include "scripts.h"
 
 #include <QCryptographicHash>
 #include <QDBusConnection>
@@ -120,7 +121,7 @@ void Search::record(const Result &item, QString verb)
     if (verb.isEmpty()) {
         if (item.category == "Applications")
             verb = "Launched";
-        else if (item.category == "Actions")
+        else if (item.category == "Actions" || item.category == "Scripts")
             verb = "Ran";
         else if (item.category == "Clipboard" || item.category == "Answers")
             verb = "Copied";
@@ -132,6 +133,8 @@ void Search::record(const Result &item, QString verb)
         title = "Clipboard item";
         query.clear();
         restoreMode = Clipboard;
+    } else if (item.category == "Scripts") {
+        query = item.title;
     } else if (item.id.startsWith("builtin:")) {
         query = item.id.mid(8);
         const auto command = Actions::match(query);
@@ -240,6 +243,24 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
         return;
     }
     if (filter.isEmpty() && (mode == All || mode == Commands)) {
+        if (input.startsWith('@')) {
+            // Reserve the whole query. Never send shortcut text to a web
+            // search, the desktop runners or a file search.
+            const auto mappings = options.value("scripts").toMap();
+            const auto key = Scripts::key(input);
+            for (auto it = mappings.cbegin(); it != mappings.cend(); ++it) {
+                if (Scripts::key(it.key()) != it.key() || !it.key().startsWith(input, Qt::CaseInsensitive))
+                    continue;
+                const bool exact = it.key() == key;
+                const auto path = it.value().toString();
+                local.append({(exact ? "script:" : "complete:") + it.key(), it.key(),
+                              (exact ? "Run with Bash  ·  " : "Complete shortcut  ·  ") + path, "utilities-terminal",
+                              "Scripts", path, exact ? 110. : 80.});
+            }
+            batching = false;
+            publish();
+            return;
+        }
         static const QRegularExpression scope(R"(^(?:/|kind:)(?:reminders?|timers?)(?:\s|$))",
                                               QRegularExpression::CaseInsensitiveOption);
         local = reminders->match(input);
@@ -435,6 +456,24 @@ QList<Result> Search::context(const Result &item) const
 bool Search::activateReminder(const Result &row)
 {
     return reminders->activate(row);
+}
+
+bool Search::activateScript(const Result &row)
+{
+    const auto key = Scripts::key(row.title);
+    if (key.isEmpty() || row.id != "script:" + key || local.isEmpty() || local.first().id != row.id ||
+        options.value("scripts").toMap().value(key).toString() != row.payload) {
+        Q_EMIT error("Shortcut changed. Search again.");
+        return false;
+    }
+    const auto report = [this, key](const QString &message) { Q_EMIT error(key + "  ·  " + message); };
+    const auto failure = Scripts::run(row.payload, this, report);
+    if (!failure.isEmpty()) {
+        report(failure);
+        return false;
+    }
+    record(row);
+    return true;
 }
 
 void Search::activateDesktop(const Result &row)

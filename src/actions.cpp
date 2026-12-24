@@ -141,6 +141,10 @@ QList<Result> Actions::context(const Result &item)
 
 QString Actions::verb(const Result &result)
 {
+    if (result.id.startsWith("complete:"))
+        return "Complete";
+    if (result.category == "Scripts")
+        return "Run";
     if (result.category == "Answers" || result.category == "Clipboard")
         return "Copy";
     if (result.category == "Applications")

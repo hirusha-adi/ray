@@ -25,6 +25,7 @@ public:
     void forget();
     void activateDesktop(const Result &row);
     bool activateReminder(const Result &row);
+    bool activateScript(const Result &row);
     QList<Result> context(const Result &item) const;
     bool option(const QString &key) const { return options.value(key, true).toBool(); }
     QString aliasFor(const QString &id) const;
