@@ -54,6 +54,12 @@ QString Integrations::owner(const QString &id)
         return "konsole";
     if (id == "builtin:sessions")
         return "kate";
+    if (id == "builtin:overview")
+        return "kwin";
+    if (id == "builtin:dropdown")
+        return "yakuake";
+    if (id == "builtin:screenshot")
+        return "spectacle";
     if (id.startsWith("context:with:org.kde.") && id.endsWith(".desktop"))
         return id.section('.', -2, -2);
     return {};

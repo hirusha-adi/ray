@@ -16,7 +16,7 @@
 #include <QClipboard>
 #include <QDBusConnection>
 #include <QDBusMessage>
-#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDrag>
@@ -1192,10 +1192,33 @@ void Launcher::builtin(const Result &row)
         return setMode(Search::Clipboard);
     if (key != "email" && key != "call" && key != "message" && key != "note" && key != "random")
         engine.record(row);
-    if (key == "klipper") {
+    if (key == "screenshot") {
         hide();
-        QDBusConnection::sessionBus().asyncCall(QDBusMessage::createMethodCall(
-            "org.kde.klipper", "/klipper", "org.kde.klipper.klipper", "showKlipperPopupMenu"));
+        // Let KWin remove Ray from the frame before Spectacle freezes it.
+        QTimer::singleShot(120, this, [this, showing = session] {
+            if (!isVisible() && showing == session && engine.integrated("spectacle"))
+                launchTool("spectacle", {"--background", "--region", "--copy-image"});
+        });
+        return;
+    }
+    if (key == "klipper" || key == "overview" || key == "dropdown") {
+        auto call = QDBusMessage::createMethodCall("org.kde.klipper", "/klipper", "org.kde.klipper.klipper",
+                                                   "showKlipperPopupMenu");
+        if (key == "overview") {
+            call = QDBusMessage::createMethodCall("org.kde.kglobalaccel", "/component/kwin",
+                                                  "org.kde.kglobalaccel.Component", "invokeShortcut");
+            call << QStringLiteral("Overview");
+        } else if (key == "dropdown") {
+            call = QDBusMessage::createMethodCall("org.kde.yakuake", "/yakuake/window", "org.kde.yakuake",
+                                                  "toggleWindowState");
+        }
+        hide();
+        auto *request = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call, 2500), this);
+        connect(request, &QDBusPendingCallWatcher::finished, this, [this, request, title = row.title] {
+            request->deleteLater();
+            if (request->isError())
+                notify(title + "  ·  KDE could not perform the action");
+        });
         return;
     }
     if (key == "settings")

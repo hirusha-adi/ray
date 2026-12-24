@@ -5,12 +5,28 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVirtualObject>
 #include <QFileSystemModel>
 #include <QLineEdit>
 #include <QListView>
 #include <QPushButton>
 #include <QToolButton>
 #include <QtTest>
+
+class DesktopCalls : public QDBusVirtualObject
+{
+public:
+    QList<QDBusMessage> calls;
+    QString introspect(const QString &) const override { return {}; }
+    bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
+    {
+        calls.append(message);
+        connection.send(message.createReply());
+        return true;
+    }
+};
 
 class LauncherTest : public QObject
 {
@@ -103,6 +119,38 @@ private slots:
         media->click();
         button("Save")->click();
         QVERIFY(QSettings().value("media").toBool());
+    }
+
+    void desktopControls()
+    {
+        DesktopCalls desktop;
+        auto bus = QDBusConnection::sessionBus();
+        QVERIFY(bus.registerService("org.kde.kglobalaccel"));
+        QVERIFY(bus.registerVirtualObject("/component/kwin", &desktop));
+        field->setText("overview");
+        QCOMPARE(list->currentIndex().data().toString(), "Show Overview");
+        QVERIFY(desktop.calls.isEmpty());
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(!panel.isVisible());
+        QTRY_COMPARE(desktop.calls.size(), 1);
+        QCOMPARE(desktop.calls.first().interface(), "org.kde.kglobalaccel.Component");
+        QCOMPARE(desktop.calls.first().member(), "invokeShortcut");
+        QCOMPARE(desktop.calls.first().arguments().value(0).toString(), "Overview");
+        bus.unregisterObject("/component/kwin");
+        bus.unregisterService("org.kde.kglobalaccel");
+        if (!QStandardPaths::findExecutable("yakuake").isEmpty()) {
+            QVERIFY(bus.registerService("org.kde.yakuake"));
+            QVERIFY(bus.registerVirtualObject("/yakuake/window", &desktop));
+            panel.summon();
+            field->setText("dropdown");
+            QCOMPARE(list->currentIndex().data().toString(), "Toggle Yakuake");
+            QTest::keyClick(field, Qt::Key_Return);
+            QTRY_COMPARE(desktop.calls.size(), 2);
+            QCOMPARE(desktop.calls.last().interface(), "org.kde.yakuake");
+            QCOMPARE(desktop.calls.last().member(), "toggleWindowState");
+            bus.unregisterObject("/yakuake/window");
+            bus.unregisterService("org.kde.yakuake");
+        }
     }
 
     void navigation()

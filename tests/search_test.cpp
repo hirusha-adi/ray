@@ -154,6 +154,26 @@ private slots:
         search.reload();
     }
 
+    void kdeCommands()
+    {
+        const QMap<QString, QString> controls{{"overview", "kwin"},        {"dropdown", "yakuake"},
+                                              {"screenshot", "spectacle"}, {"profiles", "konsole"},
+                                              {"sessions", "kate"},        {"places", "dolphin"}};
+        for (auto it = controls.cbegin(); it != controls.cend(); ++it) {
+            if (!search.integrated(it.value()))
+                continue;
+            search.query(it.key(), Search::Commands);
+            QCOMPARE(first(), "builtin:" + it.key());
+            search.options.setValue(it.value(), false);
+            search.reload();
+            search.query(it.key(), Search::Commands);
+            for (const auto &row : std::as_const(rows))
+                QVERIFY(row.id != "builtin:" + it.key());
+            search.options.remove(it.value());
+            search.reload();
+        }
+    }
+
     void kdeFileActions()
     {
         const auto actions = [this](const QString &path) {
