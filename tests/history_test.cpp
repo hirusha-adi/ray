@@ -1,4 +1,5 @@
 #include "history.h"
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -106,6 +107,67 @@ private slots:
         QVERIFY(!h.error().isEmpty());
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), "untouched");
+    }
+
+    void externalReplacement()
+    {
+        History h;
+        QVERIFY(h.append("Old", "Opened", {}, {}, 0));
+        QVERIFY(QFile::rename(path, path + ".backup"));
+        {
+            History replacement;
+            QVERIFY(replacement.append("New", "Opened", {}, {}, 0));
+        }
+        QCOMPARE(h.items({}).value(0).title, "New");
+        QVERIFY(QFile::remove(path));
+        QVERIFY(h.items({}).isEmpty());
+        QVERIFY(h.clear());
+        QVERIFY(!QFileInfo::exists(path));
+        QVERIFY(h.append("Recovered", "Opened", {}, {}, 0));
+        QCOMPARE(h.items({}).value(0).title, "Recovered");
+    }
+
+    void damagedDatabase()
+    {
+        QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QByteArray original = "Invalid database content";
+        QCOMPARE(file.write(original), original.size());
+        file.close();
+        History h;
+        QVERIFY(h.items({}).isEmpty());
+        QVERIFY(!h.error().isEmpty());
+        QVERIFY(!h.append("Example", "Opened", {}, {}, 0));
+        QVERIFY(!h.clear());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), original);
+        file.close();
+        QVERIFY(file.remove());
+        QVERIFY(h.append("Recovered", "Opened", {}, {}, 0));
+        QVERIFY(h.error().isEmpty());
+    }
+
+    void temporarilyLocked()
+    {
+        History h;
+        QVERIFY(h.append("Before", "Opened", {}, {}, 0));
+        const QString name = "ray-test-lock";
+        {
+            auto lock = QSqlDatabase::addDatabase("QSQLITE", name);
+            lock.setDatabaseName(path);
+            QVERIFY(lock.open());
+            QSqlQuery q(lock);
+            QVERIFY(q.exec("BEGIN EXCLUSIVE"));
+            QVERIFY(!h.append("During", "Opened", {}, {}, 0));
+            QVERIFY(!h.error().isEmpty());
+            QVERIFY(!h.clear());
+            QVERIFY(q.exec("ROLLBACK"));
+        }
+        QSqlDatabase::removeDatabase(name);
+        QVERIFY(h.append("After", "Opened", {}, {}, 0));
+        QCOMPARE(h.items({}).size(), 2);
+        QVERIFY(h.error().isEmpty());
     }
 };
 QTEST_GUILESS_MAIN(HistoryTest)

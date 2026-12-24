@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <optional>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace
@@ -35,12 +36,19 @@ History::~History()
 bool History::open(bool create) const
 {
     problem.clear();
-    if (db.isOpen())
-        return true;
-
     const auto base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     const QString directory = base + "/ray";
     const QString path = directory + "/history.sqlite";
+    const auto encoded = QFile::encodeName(path);
+    struct stat current{};
+    if (db.isOpen()) {
+        // SQLite can continue reading a deleted log via its open descriptor.
+        // Reopen after a cleanup or restore, even if the name is unchanged.
+        if (db.databaseName() == path && ::lstat(encoded.constData(), &current) == 0 && current.st_dev == device &&
+            current.st_ino == inode && current.st_uid == geteuid() && !(current.st_mode & (S_IRWXG | S_IRWXO)))
+            return true;
+        db.close();
+    }
     const QFileInfo info(path);
     constexpr auto privateMode = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
     if (base.isEmpty() || QFileInfo(directory).isSymLink() || info.isSymLink() ||
@@ -63,14 +71,24 @@ bool History::open(bool create) const
     }
 
     if (!db.isValid()) {
+        if (!QSqlDatabase::isDriverAvailable("QSQLITE")) {
+            problem = "The Qt SQLite driver is unavailable.";
+            return false;
+        }
         db = QSqlDatabase::addDatabase("QSQLITE", QUuid::createUuid().toString());
-        db.setDatabaseName(path);
         db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=75");
+    }
+    db.setDatabaseName(path);
+    if (::lstat(encoded.constData(), &current) != 0 || !S_ISREG(current.st_mode) || current.st_uid != geteuid()) {
+        problem = "The history location is unavailable.";
+        return false;
     }
     if (!db.open()) {
         problem = db.lastError().text();
         return false;
     }
+    device = current.st_dev;
+    inode = current.st_ino;
 
     QSqlQuery q(db);
     if (!q.exec("PRAGMA secure_delete=ON") ||

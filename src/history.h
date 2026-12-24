@@ -18,5 +18,6 @@ public:
 private:
     bool open(bool create) const;
     mutable QSqlDatabase db;
+    mutable quint64 device = 0, inode = 0;
     mutable QString problem;
 };
