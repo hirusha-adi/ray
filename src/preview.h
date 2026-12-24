@@ -14,6 +14,7 @@ class Preview : public QWidget
     Q_OBJECT
 public:
     explicit Preview(QWidget *parent);
+    ~Preview() override;
     void display(const Result &item);
     void reset();
 

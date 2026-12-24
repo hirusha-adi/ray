@@ -87,6 +87,19 @@ Preview::Preview(QWidget *parent) : QWidget(parent)
     layout->addWidget(picture, 1);
 }
 
+Preview::~Preview()
+{
+    // QWidget destroys the labels before its later-created process children.
+    // QProcess can emit finished synchronously while being destroyed.
+    for (auto *task : findChildren<QProcess *>(Qt::FindDirectChildrenOnly)) {
+        task->disconnect(this);
+        if (task->state() != QProcess::NotRunning) {
+            task->kill();
+            task->waitForFinished(1000);
+        }
+    }
+}
+
 void Preview::reset()
 {
     if (decoder) {
@@ -157,9 +170,12 @@ void Preview::display(const Result &item)
         picture->setText(mime + "   ·   " + QLocale().formattedDataSize(info.size()) + "   ·   " +
                          info.lastModified().toString("d MMM yyyy"));
     });
-    connect(p, &QProcess::errorOccurred, this, [this](QProcess::ProcessError err) {
-        if (err == QProcess::FailedToStart)
+    connect(p, &QProcess::errorOccurred, this, [this, p](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart) {
+            decoder = nullptr;
+            p->deleteLater();
             picture->setText("Preview unavailable");
+        }
     });
     QTimer::singleShot(3500, p, [p] {
         if (p->state() != QProcess::NotRunning)

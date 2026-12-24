@@ -13,8 +13,10 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProcess>
 #include <QPushButton>
+#include <QTemporaryFile>
 #include <QToolButton>
 #include <QtTest>
 
@@ -211,6 +213,24 @@ private slots:
         panel.summon();
         QTest::qWait(80);
         QVERIFY(panel.isVisible());
+    }
+
+    void shutdownDuringPreview()
+    {
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        QVERIFY(file.write("unfinished preview") > 0);
+        file.close();
+        QPointer<QProcess> decoder;
+        {
+            Preview preview(nullptr);
+            preview.display({"file", "Example", {}, {}, "Files", file.fileName()});
+            decoder = preview.findChild<QProcess *>();
+            QVERIFY(decoder);
+            QVERIFY(decoder->waitForStarted(2000));
+            // Quit without hiding the widget or dispatching the finished signal.
+        }
+        QVERIFY(decoder.isNull());
     }
 
     void scriptShortcuts()
