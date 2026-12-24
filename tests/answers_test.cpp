@@ -101,11 +101,11 @@ private Q_SLOTS:
 
     void clock()
     {
-        for (const auto &text : {"time in Paris", "Japan local time", "now", "tomorrow", "in 5 days",
-                                 "10am UTC to London", "3 days ago", "days until 2031-12-24"}) {
+        for (const auto &text : {"time in Paris", "Japan local time", "now", "time in local", "tomorrow", "in 5 days",
+                                 "10am UTC to London", "10am to UTC", "3 days ago", "days until 2031-12-24"}) {
             const auto rows = query(text);
             QVERIFY2(!rows.isEmpty(), text);
-            QCOMPARE(rows.first().category, "Answers");
+            QVERIFY2(rows.first().category == "Answers", text);
         }
         QVERIFY(query("time in Madeup City").isEmpty());
         QVERIFY(query("27:00 UTC to London").isEmpty());

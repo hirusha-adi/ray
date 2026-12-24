@@ -23,10 +23,13 @@ Result link(const QString &name, const QString &subject, const QString &url, dou
     return {"web:" + url, name + "  ·  " + subject, QUrl(url).host(), "internet-web-browser", "Web", url, score};
 }
 
-QByteArray zoneId(QString name)
+QTimeZone zoneFor(QString name)
 {
-    if (name.compare("local", Qt::CaseInsensitive) == 0)
-        return QTimeZone::systemTimeZoneId();
+    if (name.isEmpty() || name.compare("local", Qt::CaseInsensitive) == 0) {
+        const auto zone = QTimeZone::systemTimeZone();
+        // Minimal systems can lack /etc/localtime even when libc knows the offset.
+        return zone.isValid() ? zone : QTimeZone::fromSecondsAheadOfUtc(QDateTime::currentDateTime().offsetFromUtc());
+    }
     // Only construct zones from Qt's list. Names can be cities, IANA IDs, or countries.
     static const QHash<QString, QByteArray> zones = [] {
         QHash<QString, QByteArray> result;
@@ -67,7 +70,8 @@ QByteArray zoneId(QString name)
         result.insert("aedt", "Etc/GMT-11");
         return result;
     }();
-    return zones.value(name.replace('_', ' ').toLower());
+    const auto id = zones.value(name.replace('_', ' ').toLower());
+    return id.isEmpty() ? QTimeZone{} : QTimeZone(id);
 }
 
 QList<Result> clockResults(const QString &text)
@@ -118,22 +122,20 @@ QList<Result> clockResults(const QString &text)
                 return {};
             hour = hour % 12 + (m.captured(3) == "pm" ? 12 : 0);
         }
-        const auto id = m.hasCaptured(4) ? zoneId(m.captured(4)) : QTimeZone::systemTimeZoneId();
+        const auto source = zoneFor(m.captured(4));
         const QTime requested(hour, m.captured(2).toInt());
-        if (id.isEmpty() || !requested.isValid())
+        if (!source.isValid() || !requested.isValid())
             return {};
-        const QTimeZone source(id);
         instant =
             QDateTime(local.toTimeZone(source).date(), requested, source, QDateTime::TransitionResolution::Reject);
-        if (!source.isValid() || !instant.isValid())
+        if (!instant.isValid())
             return {};
         city = m.captured(5);
     } else {
         return {};
     }
-    const auto id = city.isEmpty() ? QTimeZone::systemTimeZoneId() : zoneId(city);
-    const QTimeZone zone(id);
-    if (id.isEmpty() || !zone.isValid())
+    const auto zone = zoneFor(city);
+    if (!zone.isValid())
         return {};
     const auto target = instant.toTimeZone(zone);
     const auto subtitle = QString::fromUtf8(zone.id()).replace('_', ' ') + "  ·  " +
