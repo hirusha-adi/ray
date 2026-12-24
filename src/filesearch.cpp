@@ -473,19 +473,38 @@ class FileSearch::Worker : public QObject
     // each character of a suffix. Only this short-lived helper owns the cache.
     struct Page {
         struct Offset {
-            int name, path;
+            int name, folder, original;
         };
         QByteArray bytes;
         QList<Offset> positions;
         int scanned = 0;
 
-        void add(const QString &path)
+        int append(const QString &value)
         {
-            const auto key = Glob::fold(path.mid(path.lastIndexOf('/') + 1)).toUtf8();
-            const int nameOffset = bytes.size();
-            bytes.append(key).append(char(0));
-            positions.append({nameOffset, int(bytes.size())});
-            bytes.append(path.toUtf8()).append(char(0));
+            const int offset = bytes.size();
+            bytes.append(value.toUtf8()).append(char(0));
+            return offset;
+        }
+
+        void add(const QString &path, QHash<QString, int> &folders)
+        {
+            // Siblings share a directory. Keep the exact spelling for opening
+            // the result and only store a second name when folding changes it.
+            const auto split = path.lastIndexOf('/') + 1;
+            const auto folder = path.left(split);
+            auto [it, inserted] = folders.tryEmplace(folder, 0);
+            if (inserted)
+                it.value() = append(folder);
+            const auto original = path.mid(split);
+            const auto folded = Glob::fold(original);
+            const int name = append(folded);
+            positions.append({name, it.value(), folded == original ? name : append(original)});
+        }
+
+        QString path(Offset offsets) const
+        {
+            return QString::fromUtf8(bytes.constData() + offsets.folder) +
+                   QString::fromUtf8(bytes.constData() + offsets.original);
         }
     };
     struct IndexCache {
@@ -879,6 +898,7 @@ public:
                     } else {
                         query.setOffset(pageNumber * pageSize);
                         auto hits = query.exec();
+                        QHash<QString, int> folders;
                         while (hits.next()) {
                             if (cancelled())
                                 return;
@@ -887,7 +907,7 @@ public:
                             ++transient.scanned;
                             const auto path = hits.filePath();
                             if (below(path, root) && !path.contains("/.") && !blocked(path))
-                                transient.add(path);
+                                transient.add(path, folders);
                         }
                         transient.bytes.squeeze();
                         transient.positions.squeeze();
@@ -909,7 +929,7 @@ public:
                             break;
                         if (!filter.matchesName(page->bytes.constData() + offsets.name))
                             continue;
-                        const auto path = QString::fromUtf8(page->bytes.constData() + offsets.path);
+                        const auto path = page->path(offsets);
                         if (!filter.matchesPath(path))
                             continue;
                         const QFileInfo file(path);
