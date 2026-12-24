@@ -16,6 +16,7 @@ endforeach()
 
 add_library(ray_core STATIC
     src/result.h
+    src/glob.cpp
     src/filesearch.cpp
     src/fileclient.cpp
     src/desktopsearch.cpp
@@ -51,7 +52,7 @@ install(FILES resources/ray.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicol
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    foreach(test IN ITEMS search filesearch answers desktopsearch launcher photoaction reminders history)
+    foreach(test IN ITEMS glob search filesearch answers desktopsearch launcher photoaction reminders history)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}_test.cpp")
             add_executable(${test}_test tests/${test}_test.cpp)
             add_dependencies(${test}_test ray)
