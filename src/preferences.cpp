@@ -302,6 +302,13 @@ void Launcher::saveSettings()
     if (flags["autostart"]->isChecked() && !startup.exists()) {
         QDir().mkpath(QFileInfo(startup).absolutePath());
         QString path = QCoreApplication::applicationFilePath();
+        // The executable inside an AppImage lives on a temporary mount. Only
+        // use the image path when Ray itself is running from that AppDir.
+        const QString appDir = qEnvironmentVariable("APPDIR");
+        const QFileInfo image(qEnvironmentVariable("APPIMAGE"));
+        if (!appDir.isEmpty() && path.startsWith(appDir + '/') && image.isAbsolute() && image.isFile() &&
+            image.isExecutable())
+            path = image.filePath();
         path.replace("%", "%%").replace("\\", "\\\\\\\\").replace("\"", "\\\"");
         const QByteArray data = "[Desktop Entry]\nType=Application\nName=Ray\nExec=\"" + path.toUtf8() +
                                 "\" --background\nIcon=io.github.hirusha_adi.ray\nStartupNotify=false\n";

@@ -91,6 +91,33 @@ private slots:
         panel.setFlat(false);
     }
 
+    void appImageAutostart()
+    {
+        QTemporaryFile image(QDir::home().filePath("Ray Portable-XXXXXX.AppImage"));
+        QVERIFY(image.open());
+        QVERIFY(image.setPermissions(QFile::ReadOwner | QFile::ExeOwner));
+        qputenv("APPIMAGE", image.fileName().toUtf8());
+        qputenv("APPDIR", QCoreApplication::applicationDirPath().toUtf8());
+        const auto reset = qScopeGuard([] {
+            qunsetenv("APPIMAGE");
+            qunsetenv("APPDIR");
+        });
+        auto saveLogin = [this](bool enabled) {
+            panel.preferences();
+            panel.findChild<QCheckBox *>("autostart")->setChecked(enabled);
+            for (auto *button : panel.findChildren<QPushButton *>())
+                if (button->text() == "Save")
+                    button->click();
+        };
+        QFile entry(QDir::home().filePath(".config/autostart/io.github.hirusha_adi.ray.desktop"));
+        saveLogin(true);
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        QVERIFY(entry.readAll().contains("Exec=\"" + image.fileName().toUtf8() + "\" --background\n"));
+        entry.close();
+        saveLogin(false);
+        QVERIFY(!entry.exists());
+    }
+
     void integrationPreferences()
     {
         auto *browser = panel.findChild<QCheckBox *>("browser");
