@@ -36,6 +36,7 @@ export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
 version=$(awk '/^project\(ray VERSION / { print $3 }' CMakeLists.txt)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Cannot read project version."
 output="$root/dist/$ID${VERSION_ID:+-$VERSION_ID}"
+if [[ $ID == arch ]]; then output="$root/dist/arch"; fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 source_dir="ray-launcher-$version"
@@ -53,11 +54,11 @@ case "$family" in
         tar -czf "$source_dir.tar.gz" "$source_dir"
         digest=$(sha256sum "$source_dir.tar.gz")
         sed -i "s/^sha256sums=.*/sha256sums=('${digest%% *}')/" PKGBUILD
-        args=(--clean)
+        args=(--clean --check)
         if (( deps )); then args+=(--syncdeps); fi
         export PKGDEST="$work" SRCDEST="$work" BUILDDIR="$work" PKGEXT=.pkg.tar.zst
         makepkg "${args[@]}"
-        packages=(ray-launcher-*.pkg.tar.zst)
+        mapfile -t packages < <(makepkg --packagelist)
         ;;
     deb)
         mkdir -p "$work/$source_dir/debian/source"
@@ -74,7 +75,9 @@ case "$family" in
         packages=("$work"/ray-launcher_*.deb)
         ;;
 esac
-(( ${#packages[@]} == 1 )) && [[ -s ${packages[0]} ]] || die "Expected one binary package."
+if (( ${#packages[@]} != 1 )) || [[ ! -s ${packages[0]} ]]; then
+    die "Expected one binary package."
+fi
 package=${packages[0]##*/}
 install -m644 "${packages[0]}" "$output/$package"
 (cd "$output" && sha256sum "$package" >"$package.sha256")
@@ -82,6 +85,9 @@ printf '\nBuilt %s\n' "$output/$package"
 if (( install_package )); then
     case "$family" in
         arch) as_root pacman -U "$output/$package" ;;
-        deb) as_root apt-get install "$output/$package" ;;
+        deb) as_root apt-get install --reinstall "$output/$package" ;;
     esac
+    if [[ $(command -v ray || true) != /usr/bin/ray ]]; then
+        echo "Ray is installed at /usr/bin/ray. Check 'command -v ray' for an older copy on your PATH."
+    fi
 fi
