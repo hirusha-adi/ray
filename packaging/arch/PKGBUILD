@@ -4,6 +4,7 @@ pkgrel=1
 pkgdesc='Keyboard launcher and desktop search for KDE Plasma on Wayland'
 arch=('x86_64')
 url='https://github.com/hirusha-adi/ray'
+license=('MIT')
 depends=(
   baloo bash dbus ffmpeg glibc hicolor-icon-theme kconfig kcoreaddons
   kglobalaccel kglobalacceld ki18n kiconthemes kio krunner kservice

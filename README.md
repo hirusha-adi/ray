@@ -144,3 +144,9 @@ Ray reads Klipper history only when you explicitly enter the Clipboard view or i
 XDG directory overrides apply. To remove Ray, disable **Start at login**, clear History if desired, quit Ray, and remove the three paths listed in `build/install_manifest.txt`. User data is retained.
 
 See [Spotlight feature coverage](docs/spotlight.md) for the research, platform differences and search limits.
+
+## License
+
+Ray is released under the [MIT License](LICENSE). Copyright © 2026 Hirusha Adikari.
+
+The optional WordNet dictionary has its own [license](https://wordnet.princeton.edu/license-and-commercial-use).

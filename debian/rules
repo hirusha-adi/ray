@@ -4,7 +4,7 @@
 	dh $@ --buildsystem=cmake+ninja --builddirectory=build-debian
 
 override_dh_auto_configure:
-	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DRAY_INSTALL_LICENSE=OFF
 
 override_dh_auto_test:
 	install -dm700 build-debian/check-home/runtime

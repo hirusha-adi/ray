@@ -40,7 +40,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 source_dir="ray-launcher-$version"
 mkdir -p "$work/$source_dir" "$output"
-cp -R CMakeLists.txt src tests resources README.md docs "$work/$source_dir/"
+cp -R CMakeLists.txt src tests resources LICENSE README.md docs "$work/$source_dir/"
 
 case "$family" in
     arch)

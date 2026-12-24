@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 include(CTest)
+option(RAY_INSTALL_LICENSE "Install the MIT license when the packager does not install its own copy" ON)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets DBus Concurrent Pdf Sql)
 find_package(LayerShellQt 6.3 REQUIRED)
@@ -63,6 +64,9 @@ target_link_libraries(ray PRIVATE ray_core KF6::GlobalAccel KF6::StatusNotifierI
 install(TARGETS ray RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES resources/io.github.hirusha_adi.ray.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES resources/ray.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME io.github.hirusha_adi.ray.svg)
+if(RAY_INSTALL_LICENSE)
+    install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/ray-launcher)
+endif()
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
