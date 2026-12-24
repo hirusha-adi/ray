@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Build from the current working tree, including uncommitted source changes.
+set -euo pipefail
+
+die() { printf 'ray: %s\n' "$*" >&2; exit 1; }
+as_root() {
+    if (( EUID == 0 )); then "$@"; else sudo "$@"; fi
+}
+
+deps=0
+install_package=0
+for arg in "$@"; do
+    case "$arg" in
+        --deps) deps=1 ;;
+        --install) deps=1; install_package=1 ;;
+        --help|-h)
+            echo "Usage: tools/package [--deps | --install]"
+            echo "Build and test a native Ray package in dist/."
+            echo "  --deps     Install build dependencies first."
+            echo "  --install  Install build dependencies, build, then install the package."
+            exit 0 ;;
+        *) die "Unknown option $arg. Try tools/package --help." ;;
+    esac
+done
+
+cd "$(dirname "$0")/.."
+root=$PWD
+source /etc/os-release
+case " $ID ${ID_LIKE:-} " in
+    *" arch "*) family=arch ;;
+    *) die "Unsupported build host $ID." ;;
+esac
+export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
+[[ $CMAKE_BUILD_PARALLEL_LEVEL =~ ^[1-9][0-9]*$ ]] || die "Set CMAKE_BUILD_PARALLEL_LEVEL to a positive integer."
+version=$(awk '/^project\(ray VERSION / { print $3 }' CMakeLists.txt)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Cannot read project version."
+output="$root/dist/$ID${VERSION_ID:+-$VERSION_ID}"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+source_dir="ray-launcher-$version"
+mkdir -p "$work/$source_dir" "$output"
+cp -R CMakeLists.txt src tests resources README.md docs "$work/$source_dir/"
+
+case "$family" in
+    arch)
+        (( EUID != 0 )) || die "Run makepkg as a normal user."
+        if (( deps )); then as_root pacman -S --needed base-devel; fi
+        command -v makepkg >/dev/null || die "Install base-devel first."
+        cp packaging/arch/PKGBUILD "$work/"
+        cd "$work"
+        grep -Fxq "pkgver=$version" PKGBUILD || die "PKGBUILD version differs from CMake."
+        tar -czf "$source_dir.tar.gz" "$source_dir"
+        digest=$(sha256sum "$source_dir.tar.gz")
+        sed -i "s/^sha256sums=.*/sha256sums=('${digest%% *}')/" PKGBUILD
+        args=(--clean)
+        if (( deps )); then args+=(--syncdeps); fi
+        export PKGDEST="$work" SRCDEST="$work" BUILDDIR="$work" PKGEXT=.pkg.tar.zst
+        makepkg "${args[@]}"
+        packages=(ray-launcher-*.pkg.tar.zst)
+        ;;
+esac
+(( ${#packages[@]} == 1 )) && [[ -s ${packages[0]} ]] || die "Expected one binary package."
+package=${packages[0]##*/}
+install -m644 "${packages[0]}" "$output/$package"
+(cd "$output" && sha256sum "$package" >"$package.sha256")
+printf '\nBuilt %s\n' "$output/$package"
+if (( install_package )); then
+    as_root pacman -U "$output/$package"
+fi

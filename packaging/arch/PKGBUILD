@@ -1,0 +1,48 @@
+pkgname=ray-launcher
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Keyboard launcher and desktop search for KDE Plasma on Wayland'
+arch=('x86_64')
+url='https://github.com/hirusha-adi/ray'
+depends=(
+  baloo bash dbus ffmpeg glibc hicolor-icon-theme kconfig kcoreaddons
+  kglobalaccel kglobalacceld ki18n kiconthemes kio krunner kservice
+  kstatusnotifieritem kwindowsystem layer-shell-qt libgcc libical
+  libqalculate 'libstdc++' qt6-base qt6-imageformats qt6-svg qt6-wayland
+  qt6-webengine shared-mime-info tzdata
+)
+makedepends=(cmake extra-cmake-modules ninja)
+optdepends=(
+  'dolphin: browse Places and reveal files'
+  'filelight: analyze disk usage'
+  'gwenview: view images and browse folders'
+  'kate: edit text files and reopen sessions'
+  'konsole: open terminals and profiles'
+  'plasma-browser-integration: search browser tabs and history'
+  'spectacle: capture screen regions'
+  'yakuake: toggle the drop-down terminal'
+)
+options=('!debug' '!lto')
+# tools/package supplies this archive from the local checkout.
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -G Ninja \
+    -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+  cmake --build build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+}
+
+check() {
+  local home="$srcdir/check-home"
+  install -dm700 "$home/runtime"
+  HOME="$home" XDG_RUNTIME_DIR="$home/runtime" LC_ALL=C.UTF-8 \
+    XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" \
+    XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" \
+    ctest --test-dir build --output-on-failure --no-tests=error \
+      --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}
