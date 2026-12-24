@@ -257,6 +257,9 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
                               (exact ? "Run with Bash  ·  " : "Complete shortcut  ·  ") + path, "utilities-terminal",
                               "Scripts", path, exact ? 110. : 80.});
             }
+            if (input == "@" || (!key.isEmpty() && !mappings.contains(key)))
+                local.append({"configure-script", key.isEmpty() ? "Manage script shortcuts" : "Set up " + key,
+                              "Choose a Bash script in Ray settings", "configure", "Actions", key, 10});
             batching = false;
             publish();
             return;
@@ -462,7 +465,7 @@ bool Search::activateScript(const Result &row)
 {
     const auto key = Scripts::key(row.title);
     if (key.isEmpty() || row.id != "script:" + key || local.isEmpty() || local.first().id != row.id ||
-        options.value("scripts").toMap().value(key).toString() != row.payload) {
+        local.first().payload != row.payload || options.value("scripts").toMap().value(key).toString() != row.payload) {
         Q_EMIT error("Shortcut changed. Search again.");
         return false;
     }

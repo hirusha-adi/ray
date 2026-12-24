@@ -774,6 +774,8 @@ void Launcher::updateFooter()
         hint = key("↑ ↓") + "Browse &nbsp; " + key("↵") + (row.id == "history-more" ? "Load more" : "Revisit");
     else if (row.id.startsWith("complete:"))
         hint = key("↑ ↓") + "Browse &nbsp; " + key("↵") + "Complete";
+    else if (row.id == "configure-script")
+        hint = key("↵") + "Configure";
     else if (row.id.isEmpty())
         hint = key("Esc") + "Close";
     else {
@@ -828,7 +830,7 @@ void Launcher::quickActions()
     if (!target.id.isEmpty())
         return back();
     if (engine.viewingHistory() || current().id.isEmpty() || current().id.startsWith("complete:") ||
-        !aliasTarget.id.isEmpty())
+        current().id == "configure-script" || !aliasTarget.id.isEmpty())
         return;
     target = current();
     contextual = engine.context(target);
@@ -843,7 +845,7 @@ void Launcher::previewItem()
     if (!preview->isHidden())
         return back();
     if (engine.viewingHistory() || current().id.isEmpty() || current().id.startsWith("complete:") ||
-        !target.id.isEmpty())
+        current().id == "configure-script" || !target.id.isEmpty())
         return;
     engine.record(current(), "Previewed");
     navigating = true;
@@ -989,6 +991,8 @@ void Launcher::execute(Result row)
     pendingEnter.stop();
     if (row.id.isEmpty())
         return;
+    if (row.id == "configure-script")
+        return scriptPreferences(row.payload);
     if (row.category == "History") {
         if (row.id == "history-more") {
             const int previous = list->currentIndex().row();
@@ -1007,6 +1011,8 @@ void Launcher::execute(Result row)
     }
     if (row.id.startsWith("context:")) {
         const auto action = row.id.mid(8);
+        if (action == "script-settings")
+            return scriptPreferences(target.title);
         if (action == "alias")
             return assign();
         if (action == "reveal")

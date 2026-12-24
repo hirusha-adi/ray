@@ -105,7 +105,8 @@ private slots:
         const auto marker = QDir::home().filePath("marker");
         search.options.setValue("scripts", QVariantMap{{"@test", "~/example.sh"}, {"@test-next", "~/other.sh"}});
         search.query("@", Search::All);
-        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows.last().id, "configure-script");
         QCOMPARE(first(), "complete:@test");
         QVERIFY(!search.activateScript(rows.first()));
         search.query("@TEST", Search::All);
@@ -124,6 +125,10 @@ private slots:
         QTRY_VERIFY(QFileInfo::exists(marker));
         search.options.remove("scripts");
         QVERIFY(!search.activateScript(exact));
+        search.query("@test", Search::All);
+        QCOMPARE(first(), "configure-script");
+        QCOMPARE(rows.first().payload, "@test");
+        QCOMPARE(rows.size(), 1);
     }
 
     void fileWorker()

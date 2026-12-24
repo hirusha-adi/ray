@@ -129,6 +129,9 @@ QList<Result> Actions::context(const Result &item)
                     add("with:" + app->storageId(), "Open with " + app->name(), app->icon());
             }
         }
+    } else if (item.id.startsWith("script:")) {
+        add("script-settings", "Edit shortcut", "configure");
+        add("copy", "Copy shortcut", "edit-copy");
     } else {
         add("copy", item.category == "Web" ? "Copy URL" : "Copy as text", "edit-copy");
         if (item.category == "Web" || item.category == "Clipboard" || item.category == "Answers")
