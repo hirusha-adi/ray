@@ -6,6 +6,7 @@
 #include <QImageWriter>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <array>
 #include <future>
 
 class PhotoActionTest : public QObject
@@ -70,13 +71,18 @@ private slots:
         QTemporaryDir dir;
         const QString source = dir.filePath("image.png");
         QVERIFY(fixture().save(source));
-        auto first = std::async(std::launch::async, removeBackground, source, nullptr);
-        const auto second = removeBackground(source, nullptr);
-        const auto other = first.get();
-        QVERIFY(second != other);
-        QVERIFY(!QImage(second).isNull());
-        QVERIFY(!QImage(other).isNull());
-        QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden).size(), 3);
+        std::array<std::future<QString>, 8> exports;
+        for (auto &job : exports)
+            job = std::async(std::launch::async, removeBackground, source, nullptr);
+        QSet<QString> paths;
+        for (auto &job : exports) {
+            const auto path = job.get();
+            QVERIFY(!path.isEmpty());
+            QVERIFY(!QImage(path).isNull());
+            paths.insert(path);
+        }
+        QCOMPARE(paths.size(), exports.size());
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden).size(), exports.size() + 1);
     }
 
     void otherFormats()

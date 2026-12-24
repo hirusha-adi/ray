@@ -9,6 +9,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <unistd.h>
 #include <vector>
 
 namespace
@@ -188,8 +192,7 @@ QString removeBackground(const QString &source, QString *error)
     if (const auto problem = cutout(image); !problem.isEmpty())
         return fail(problem);
 
-    // Encode fully before publishing. Same-directory QFile::rename
-    // never replaces a file, even when two jobs choose the same output name.
+    // Encode fully before publishing the result beside the original.
     QTemporaryFile output(input.absoluteDir().filePath(".ray-XXXXXX.png"));
     if (!output.open())
         return fail("Cannot write in this folder.");
@@ -198,18 +201,27 @@ QString removeBackground(const QString &source, QString *error)
         return fail("Could not save the PNG.");
     // Materialise Linux's anonymous temporary file so a name collision leaves
     // a source path for the following rename attempt.
-    const auto tempPath = output.fileName();
+    const auto tempPath = QFile::encodeName(output.fileName());
     if (tempPath.isEmpty())
         return fail("Could not prepare the PNG in this folder.");
     const auto base = QString::fromUtf8(input.completeBaseName().toUtf8().left(200)) + " - no background";
     for (int n = 1; n <= 1000; ++n) {
         const QString suffix = n == 1 ? QString() : " (" + QString::number(n) + ')';
         const QString path = input.absoluteDir().filePath(base + suffix + ".png");
-        if (QFile::rename(tempPath, path)) {
+        // A check followed by rename can overwrite a concurrent export.
+        // Claim the destination in one filesystem operation instead.
+        const auto destination = QFile::encodeName(path);
+        if (::renameat2(AT_FDCWD, tempPath.constData(), AT_FDCWD, destination.constData(), RENAME_NOREPLACE) == 0) {
             output.setAutoRemove(false);
             return path;
         }
-        if (!QFileInfo::exists(path) && !QFileInfo(path).isSymLink())
+        if (errno == EINVAL || errno == ENOSYS || errno == EOPNOTSUPP) {
+            // On filesystems without rename flags, link atomically and let
+            // QTemporaryFile remove the original temporary name.
+            if (::link(tempPath.constData(), destination.constData()) == 0)
+                return path;
+        }
+        if (errno != EEXIST && errno != ENOTEMPTY)
             break;
     }
     return fail("Could not save a new PNG in this folder.");
