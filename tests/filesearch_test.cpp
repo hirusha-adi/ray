@@ -1,4 +1,5 @@
 #include "filesearch.h"
+#include "testdesktop.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -240,13 +241,9 @@ private Q_SLOTS:
 int main(int argc, char **argv)
 {
     QTemporaryDir home;
-    if (!home.isValid())
+    if (!TestDesktop::isolate(home))
         return 1;
-    qputenv("HOME", home.path().toUtf8());
-    qputenv("XDG_CONFIG_HOME", home.filePath(".config").toUtf8());
-    qputenv("XDG_DATA_HOME", home.filePath(".local/share").toUtf8());
     qputenv("XDG_DATA_DIRS", home.filePath(".local/share").toUtf8());
-    qputenv("XDG_CACHE_HOME", home.filePath(".cache").toUtf8());
     QCoreApplication app(argc, argv);
     FileSearchTest test;
     return QTest::qExec(&test, argc, argv);

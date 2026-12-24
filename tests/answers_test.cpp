@@ -1,4 +1,5 @@
 #include "answers.h"
+#include "testdesktop.h"
 #include <QtTest>
 
 class AnswersTest : public QObject
@@ -78,26 +79,17 @@ private Q_SLOTS:
 
     void dictionary()
     {
-        QTemporaryDir temp;
-        QVERIFY(temp.isValid());
-        const auto previous = qgetenv("XDG_DATA_HOME");
-        const auto restore = qScopeGuard([previous] {
-            if (previous.isNull())
-                qunsetenv("XDG_DATA_HOME");
-            else
-                qputenv("XDG_DATA_HOME", previous);
-        });
-        qputenv("XDG_DATA_HOME", temp.path().toUtf8());
+        const QDir dataDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
         auto links = query("define rayfixture");
         QVERIFY(!links.isEmpty());
         QCOMPARE(links.last().category, "Web");
 
-        QVERIFY(QDir(temp.path()).mkpath("ray/wordnet"));
-        QFile index(temp.filePath("ray/wordnet/index.noun"));
+        QVERIFY(dataDir.mkpath("ray/wordnet"));
+        QFile index(dataDir.filePath("ray/wordnet/index.noun"));
         QVERIFY(index.open(QIODevice::WriteOnly));
         index.write("  1 Test data\nalpha n 1 0 1 0 00000000\nrayfixture n 1 2 @ ~ 1 0 00000006\n");
         index.close();
-        QFile data(temp.filePath("ray/wordnet/data.noun"));
+        QFile data(dataDir.filePath("ray/wordnet/data.noun"));
         QVERIFY(data.open(QIODevice::WriteOnly));
         data.write("alpha\n00000006 00 n 01 rayfixture 0 00 | a mock definition; \"example\"  \n");
         data.close();
@@ -152,5 +144,13 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(AnswersTest)
+int main(int argc, char **argv)
+{
+    QTemporaryDir home;
+    if (!TestDesktop::isolate(home))
+        return 1;
+    QCoreApplication app(argc, argv);
+    AnswersTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "answers_test.moc"

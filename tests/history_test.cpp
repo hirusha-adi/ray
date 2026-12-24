@@ -13,7 +13,8 @@ private slots:
     {
         QVERIFY(root.isValid());
         auto directory = root.filePath(QTest::currentTestFunction());
-        qputenv("XDG_DATA_HOME", directory.toUtf8());
+        QVERIFY(qputenv("HOME", root.path().toUtf8()));
+        QVERIFY(qputenv("XDG_DATA_HOME", directory.toUtf8()));
         path = directory + "/ray/history.sqlite";
     }
     void unused()

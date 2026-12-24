@@ -1,5 +1,6 @@
 #include "actions.h"
 #include "search.h"
+#include "testdesktop.h"
 #include <KFilePlacesModel>
 #include <KLocalizedString>
 #include <QApplication>
@@ -134,6 +135,12 @@ private slots:
 
     void integrationSwitches()
     {
+        search.query("Spectacle", Search::Apps);
+        QCOMPARE(first(), "app:org.kde.spectacle.desktop");
+        const auto enabled = search.context(rows.first());
+        QVERIFY(std::any_of(enabled.cbegin(), enabled.cend(), [](const Result &row) {
+            return row.id == "action:org.kde.spectacle.desktop:CaptureRegion";
+        }));
         search.query("nowplaying", Search::Commands);
         QCOMPARE(first(), "builtin:nowplaying");
         search.options.setValue("media", false);
@@ -160,8 +167,7 @@ private slots:
                                               {"screenshot", "spectacle"}, {"profiles", "konsole"},
                                               {"sessions", "kate"},        {"places", "dolphin"}};
         for (auto it = controls.cbegin(); it != controls.cend(); ++it) {
-            if (!search.integrated(it.value()))
-                continue;
+            QVERIFY2(search.integrated(it.value()), qPrintable(it.value()));
             search.query(it.key(), Search::Commands);
             QCOMPARE(first(), "builtin:" + it.key());
             search.options.setValue(it.value(), false);
@@ -186,24 +192,18 @@ private slots:
         const auto text = home + "/notes #1.md";
         const auto image = home + "/image.png";
         const auto folderActions = actions(home);
-        if (search.integrated("konsole")) {
-            QVERIFY(folderActions.contains("Open in Konsole"));
-            QVERIFY(actions(text).contains("Open in Konsole"));
-        }
-        if (search.integrated("kate")) {
-            QVERIFY(actions(text).contains("Edit in Kate"));
-            QVERIFY(!actions(text).contains("Open with Kate"));
-            QVERIFY(!actions(image).contains("Edit in Kate"));
-        }
-        if (search.integrated("filelight")) {
-            QVERIFY(folderActions.contains("Analyze with Filelight"));
-            QVERIFY(!actions(text).contains("Analyze with Filelight"));
-        }
-        if (search.integrated("gwenview")) {
-            QVERIFY(folderActions.contains("Browse in Gwenview"));
-            QVERIFY(actions(image).contains("View in Gwenview"));
-            QVERIFY(!actions(image).contains("Open with Gwenview"));
-        }
+        const auto textActions = actions(text);
+        const auto imageActions = actions(image);
+        QVERIFY(folderActions.contains("Open in Konsole"));
+        QVERIFY(textActions.contains("Open in Konsole"));
+        QVERIFY(textActions.contains("Edit in Kate"));
+        QVERIFY(!textActions.contains("Open with Kate"));
+        QVERIFY(!imageActions.contains("Edit in Kate"));
+        QVERIFY(folderActions.contains("Analyze with Filelight"));
+        QVERIFY(!textActions.contains("Analyze with Filelight"));
+        QVERIFY(folderActions.contains("Browse in Gwenview"));
+        QVERIFY(imageActions.contains("View in Gwenview"));
+        QVERIFY(!imageActions.contains("Open with Gwenview"));
         const QStringList keys{"kate", "dolphin", "gwenview", "filelight", "konsole"};
         for (const auto &key : keys)
             search.options.setValue(key, false);
@@ -241,16 +241,15 @@ private slots:
 
     void dolphinPlaces()
     {
-        if (!search.integrated("dolphin"))
-            QSKIP("Dolphin is not installed");
+        QVERIFY(search.integrated("dolphin"));
         const auto folder = QDir::home().filePath("A folder #1");
         QVERIFY(QDir().mkpath(folder));
         KFilePlacesModel places;
-        places.addPlace("Ray fixture", QUrl::fromLocalFile(folder));
-        places.addPlace("Ray remote", QUrl("sftp://example.invalid/Ray"));
-        search.query("/places Ray", Search::All);
+        places.addPlace("RayBookmark fixture", QUrl::fromLocalFile(folder));
+        places.addPlace("RayBookmark remote", QUrl("sftp://example.invalid/Ray"));
+        search.query("/places RayBookmark", Search::All);
         QCOMPARE(first(), "place:" + folder);
-        QCOMPARE(rows.first().title, "Ray fixture");
+        QCOMPARE(rows.first().title, "RayBookmark fixture");
         QCOMPARE(rows.size(), 1);
         search.query("/dolphin *fixture", Search::All);
         QCOMPARE(first(), "place:" + folder);
@@ -258,7 +257,7 @@ private slots:
         QCOMPARE(first(), "builtin:places");
         search.options.setValue("exclude", QStringList{folder});
         search.reload();
-        search.query("/places Ray", Search::All);
+        search.query("/places RayBookmark", Search::All);
         QVERIFY(rows.isEmpty());
         search.options.remove("exclude");
         search.options.setValue("dolphin", false);
@@ -390,12 +389,8 @@ private slots:
 int main(int argc, char **argv)
 {
     QTemporaryDir temp;
-    if (!temp.isValid())
+    if (!TestDesktop::isolate(temp) || !TestDesktop::installApps(temp))
         return 1;
-    qputenv("HOME", temp.path().toUtf8());
-    qputenv("XDG_CONFIG_HOME", temp.filePath("config").toUtf8());
-    qputenv("XDG_DATA_HOME", temp.filePath("data").toUtf8());
-    qputenv("XDG_CACHE_HOME", temp.filePath("cache").toUtf8());
     QApplication app(argc, argv);
     app.setApplicationName("raytest");
     app.setOrganizationName("RayTest");

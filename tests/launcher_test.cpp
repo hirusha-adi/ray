@@ -1,5 +1,6 @@
 #include "launcher.h"
 #include "preview.h"
+#include "testdesktop.h"
 #include <KIconTheme>
 #include <KLocalizedString>
 #include <QApplication>
@@ -140,19 +141,17 @@ private slots:
         QCOMPARE(desktop.calls.first().arguments().value(0).toString(), "Overview");
         bus.unregisterObject("/component/kwin");
         bus.unregisterService("org.kde.kglobalaccel");
-        if (!QStandardPaths::findExecutable("yakuake").isEmpty()) {
-            QVERIFY(bus.registerService("org.kde.yakuake"));
-            QVERIFY(bus.registerVirtualObject("/yakuake/window", &desktop));
-            panel.summon();
-            field->setText("dropdown");
-            QCOMPARE(list->currentIndex().data().toString(), "Toggle Yakuake");
-            QTest::keyClick(field, Qt::Key_Return);
-            QTRY_COMPARE(desktop.calls.size(), 2);
-            QCOMPARE(desktop.calls.last().interface(), "org.kde.yakuake");
-            QCOMPARE(desktop.calls.last().member(), "toggleWindowState");
-            bus.unregisterObject("/yakuake/window");
-            bus.unregisterService("org.kde.yakuake");
-        }
+        QVERIFY(bus.registerService("org.kde.yakuake"));
+        QVERIFY(bus.registerVirtualObject("/yakuake/window", &desktop));
+        panel.summon();
+        field->setText("dropdown");
+        QCOMPARE(list->currentIndex().data().toString(), "Toggle Yakuake");
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_COMPARE(desktop.calls.size(), 2);
+        QCOMPARE(desktop.calls.last().interface(), "org.kde.yakuake");
+        QCOMPARE(desktop.calls.last().member(), "toggleWindowState");
+        bus.unregisterObject("/yakuake/window");
+        bus.unregisterService("org.kde.yakuake");
     }
 
     void navigation()
@@ -416,12 +415,8 @@ private slots:
 int main(int argc, char **argv)
 {
     QTemporaryDir home;
-    if (!home.isValid())
+    if (!TestDesktop::isolate(home) || !TestDesktop::installApps(home))
         return 1;
-    qputenv("HOME", home.path().toUtf8());
-    qputenv("XDG_CONFIG_HOME", home.filePath(".config").toUtf8());
-    qputenv("XDG_DATA_HOME", home.filePath(".local/share").toUtf8());
-    qputenv("XDG_CACHE_HOME", home.filePath(".cache").toUtf8());
     KIconTheme::initTheme();
     QApplication app(argc, argv);
     KLocalizedString::setApplicationDomain("ray");

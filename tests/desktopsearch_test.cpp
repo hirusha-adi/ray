@@ -1,4 +1,5 @@
 #include "desktopsearch.h"
+#include "testdesktop.h"
 
 #include <KRunner/RunnerManager>
 #include <QApplication>
@@ -124,29 +125,37 @@ private slots:
         QCOMPARE(desktop->actionsFor("org.kde.spectacle.desktop").size(), 1);
     }
 
+    void savedWorkspaces_data()
+    {
+        QTest::addColumn<QString>("plugin");
+        QTest::addColumn<QString>("scope");
+        QTest::newRow("Kate") << QString("krunner_katesessions") << QString("session:");
+        QTest::newRow("Konsole") << QString("krunner_konsoleprofiles") << QString("profile:");
+    }
+
     void savedWorkspaces()
     {
+        QFETCH(QString, plugin);
+        QFETCH(QString, scope);
         QSet<QString> plugins;
         for (const auto &meta : KRunner::RunnerManager::runnerMetaDataList())
             plugins.insert(meta.pluginId());
-        if (!plugins.contains("krunner_katesessions") || !plugins.contains("krunner_konsoleprofiles"))
-            QSKIP("Optional Kate and Konsole runners are not installed");
-        for (const QString scope : {"session:", "profile:"}) {
-            desktop->search("Ray", 25, scope);
-            QTRY_VERIFY(!rows.isEmpty());
-            QVERIFY(rows.first().id.startsWith(scope));
-            QVERIFY(rows.first().title.contains("Ray Demo"));
-            const auto selected = rows.first();
-            desktop->setDisabledIntegrations({"browser", "kate", "konsole"});
-            QVERIFY(rows.isEmpty());
-            QSignalSpy errors(desktop, &DesktopSearch::error);
-            desktop->activate(selected);
-            QCOMPARE(errors.size(), 1);
-            desktop->setDisabledIntegrations({"browser"});
-            desktop->search("", 26, scope);
-            QTRY_VERIFY(std::any_of(rows.cbegin(), rows.cend(),
-                                    [](const Result &row) { return row.title.contains("Ray Demo"); }));
-        }
+        if (!plugins.contains(plugin))
+            QSKIP(qPrintable("Optional runner unavailable: " + plugin));
+        desktop->search("Ray", 25, scope);
+        QTRY_VERIFY(!rows.isEmpty());
+        QVERIFY(rows.first().id.startsWith(scope));
+        QVERIFY(rows.first().title.contains("Ray Demo"));
+        const auto selected = rows.first();
+        desktop->setDisabledIntegrations({"browser", "kate", "konsole"});
+        QVERIFY(rows.isEmpty());
+        QSignalSpy errors(desktop, &DesktopSearch::error);
+        desktop->activate(selected);
+        QCOMPARE(errors.size(), 1);
+        desktop->setDisabledIntegrations({"browser"});
+        desktop->search("", 26, scope);
+        QTRY_VERIFY(
+            std::any_of(rows.cbegin(), rows.cend(), [](const Result &row) { return row.title.contains("Ray Demo"); }));
     }
 
 #ifdef RAY_HAVE_LIBICAL
@@ -175,11 +184,8 @@ private slots:
 int main(int argc, char *argv[])
 {
     QTemporaryDir temp;
-    if (!temp.isValid())
+    if (!TestDesktop::isolate(temp))
         return 1;
-    qputenv("XDG_CONFIG_HOME", temp.filePath("config").toUtf8());
-    qputenv("XDG_DATA_HOME", temp.filePath("data").toUtf8());
-    qputenv("XDG_CACHE_HOME", temp.filePath("cache").toUtf8());
     QApplication app(argc, argv);
     DesktopSearchTest test;
     return QTest::qExec(&test, argc, argv);
