@@ -25,11 +25,12 @@ class FileSearchTest : public QObject
         FileSearch search;
         search.setExclusions(skip);
         QSignalSpy spy(&search, &FileSearch::ready);
+        QSignalSpy finished(&search, &FileSearch::finished);
         search.search(text, 123, desktopId);
-        if (!spy.wait(3000))
+        if (!finished.wait(3000) || spy.isEmpty())
             return {"TIMEOUT"};
         QStringList paths;
-        for (const auto &row : spy.first()[1].value<QList<Result>>())
+        for (const auto &row : spy.last()[1].value<QList<Result>>())
             paths << QDir::home().relativeFilePath(row.payload);
         return paths;
     }
@@ -168,6 +169,32 @@ private Q_SLOTS:
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last()[1].value<QList<Result>>().size(), 2);
         QVERIFY(QFile::remove(QDir::home().filePath(".local/share/recently-used.xbel")));
+    }
+
+    void globFilters()
+    {
+        for (auto name : {"test", "crest", "nested/guest", "testing", "test.md", "adef", "bdef", "nested/cdef", "ddef",
+                          "one draft.pdf", "nested/final.pdf", ".hidden.pdf"})
+            writeFile("Patterns/" + QString::fromLatin1(name));
+        auto within = [](const QString &pattern) { return matches("in:Patterns " + pattern); };
+        QCOMPARE(within("*est"), QStringList({"Patterns/test", "Patterns/crest", "Patterns/nested/guest"}));
+        QCOMPARE(within("{t,cr}est"), QStringList({"Patterns/test", "Patterns/crest"}));
+        QCOMPARE(within("[a-c]def"), QStringList({"Patterns/adef", "Patterns/bdef", "Patterns/nested/cdef"}));
+        QCOMPARE(within("[!a-c]def"), QStringList({"Patterns/ddef"}));
+        QCOMPARE(within("name:?est"), QStringList({"Patterns/test"}));
+        QCOMPARE(within("ext:{md,pdf} -*draft*"), QStringList({"Patterns/test.md", "Patterns/nested/final.pdf"}));
+        QCOMPARE(within("kind:pdf NOT *draft*"), QStringList({"Patterns/nested/final.pdf"}));
+        QCOMPARE(within("name:\"* draft.pdf\""), QStringList({"Patterns/one draft.pdf"}));
+        QCOMPARE(matches("~/Patterns/*.pdf"), QStringList({"Patterns/one draft.pdf"}));
+        QCOMPARE(matches("~/Patterns/**/*.pdf").size(), 2);
+        QCOMPARE(matches("~/Patterns/.*.pdf"), QStringList({"Patterns/.hidden.pdf"}));
+        QCOMPARE(matches("~/My folder/*.{png,txt}").size(), 2);
+        QCOMPARE(matches("in:Patterns [a-c]def OR in:Patterns ?est").size(), 4);
+        QCOMPARE(matches("in:Patterns *", {}, "ray-pdf.desktop").size(), 2);
+        const QStringList skip{QDir::home().filePath("Patterns/nested")};
+        QCOMPARE(matches("in:Patterns *.pdf", skip), QStringList({"Patterns/one draft.pdf"}));
+        QVERIFY(matches("~/Patterns/nested/*", skip).isEmpty());
+        QVERIFY(within("{1..999999999}*").isEmpty());
     }
 
     void boundedResults()

@@ -1,4 +1,5 @@
 #include "filesearch.h"
+#include "glob.h"
 
 #include <Baloo/IndexerConfig>
 #include <Baloo/Query>
@@ -72,16 +73,6 @@ QString expandPath(const QString &path)
     if (path == "~" || path.startsWith("~/"))
         return QDir::cleanPath(QDir::homePath() + path.mid(1));
     return QDir::cleanPath(path);
-}
-
-QString folded(QString text)
-{
-    text = text.toCaseFolded();
-    if (std::any_of(text.cbegin(), text.cend(), [](QChar c) { return c.unicode() >= 0x80; })) {
-        text = text.normalized(QString::NormalizationForm_D);
-        text.removeIf([](QChar c) { return c.unicode() >= 0x0300 && c.unicode() <= 0x036f; });
-    }
-    return text;
 }
 
 bool below(const QString &path, const QString &root)
@@ -194,6 +185,56 @@ struct Filter {
     Kind type;
     DateRange date;
     bool namesOnly = false;
+    QList<Glob> required, forbidden;
+    std::optional<Glob> pathPattern;
+    bool directChildren = false;
+    bool showDotFiles = false;
+
+    bool hasGlobs() const { return !required.isEmpty() || !forbidden.isEmpty() || pathPattern.has_value(); }
+
+    bool addName(const QString &value, bool negative = false)
+    {
+        if (!Glob::hasPattern(value)) {
+            (negative ? omitted : words).append(Glob::fold(value));
+            return true;
+        }
+        auto &patterns = negative ? forbidden : required;
+        patterns.emplaceBack(value);
+        return patterns.last().isValid();
+    }
+
+    // Peel off the literal prefix so e.g. ~/Projects/*/src/**/*.cpp
+    // starts in Projects, never at the root of the filesystem.
+    bool setPath(const QString &value)
+    {
+        if (pathPattern)
+            return false;
+        auto start = value.indexOf(QRegularExpression(R"([*?\[{])"));
+        auto slash = value.lastIndexOf('/', start);
+        const auto prefix = value.left(slash + 1);
+        if (!prefix.isEmpty()) {
+            const auto base = scope.isEmpty() ? QDir::homePath() : scope;
+            scope = QDir::cleanPath(QDir(base).absoluteFilePath(expandPath(prefix)));
+        }
+        if (scope.isEmpty())
+            scope = QDir::homePath();
+        const auto pattern = value.mid(slash + 1);
+        directChildren = !pattern.contains('/') && pattern != "**";
+        showDotFiles = pattern.startsWith('.');
+        pathPattern.emplace(pattern);
+        return pathPattern->isValid();
+    }
+
+    bool matches(const QString &name, const QString &path) const
+    {
+        for (const auto &glob : required)
+            if (!glob.matchesFolded(name))
+                return false;
+        for (const auto &glob : forbidden)
+            if (glob.matchesFolded(name))
+                return false;
+        return !pathPattern || pathPattern->matchesPath(path.mid(scope == "/" ? 1 : scope.size() + 1));
+    }
 
     bool parse(QString input)
     {
@@ -209,6 +250,7 @@ struct Filter {
 
         static const QRegularExpression token(R"((?:[^\s"]+|"[^"]*")+)");
         bool negate = false;
+        QString globPath;
         for (auto it = token.globalMatch(input); it.hasNext();) {
             QString word = it.next().captured().remove('"');
             if (word == "AND" || word.isEmpty())
@@ -218,7 +260,8 @@ struct Filter {
                 continue;
             }
             if (negate || word.startsWith('-')) {
-                omitted << folded(negate ? word : word.mid(1));
+                if (!addName(negate ? word : word.mid(1), true))
+                    return false;
                 negate = false;
                 continue;
             }
@@ -236,7 +279,11 @@ struct Filter {
                 type = kinds.value(kind);
             } else if (key == "ext" || key == "extension") {
                 kind = "extension";
-                type = {{}, {value.toLower()}};
+                if (Glob::hasPattern(value)) {
+                    if (!addName("*." + value))
+                        return false;
+                } else
+                    type = {{}, {value.toLower()}};
             } else if (key == "modified" || key == "date" || key == "created") {
                 date.created = key == "created";
                 if (!date.parse(value))
@@ -247,7 +294,8 @@ struct Filter {
                 (key == "from" ? sender : recipient) = value;
             } else if (key == "name" || key == "filename") {
                 namesOnly = true;
-                words << folded(value);
+                if (!addName(value))
+                    return false;
             } else if (key == "by") {
                 properties << "(author:" + quoted(value) + " OR artist:" + quoted(value) + ')';
             } else if (key == "tag" || key == "tags" || key == "keyword" || key == "keywords" || key == "title" ||
@@ -258,17 +306,22 @@ struct Filter {
                                       : key == "contains" ? "content"
                                                           : key;
                 properties << field + ':' + quoted(value);
-            } else {
-                words << folded(word);
-            }
+            } else if (word.contains('/') && Glob::hasPattern(word)) {
+                if (!globPath.isEmpty())
+                    return false;
+                globPath = word;
+            } else if (!addName(word))
+                return false;
         }
+        if (!globPath.isEmpty() && !setPath(globPath))
+            return false;
         if ((!sender.isEmpty() || !recipient.isEmpty()) && kind != "email")
             return false;
         if (kind == "screenshot")
             words << "screenshot";
         words.removeAll(QString());
-        return words.size() + properties.size() <= 24 &&
-               (!words.isEmpty() || !properties.isEmpty() || !kind.isEmpty() || !scope.isEmpty() ||
+        return words.size() + properties.size() + required.size() + forbidden.size() <= 24 &&
+               (hasGlobs() || !words.isEmpty() || !properties.isEmpty() || !kind.isEmpty() || !scope.isEmpty() ||
                 date.first.isValid() || date.last.isValid());
     }
 
@@ -473,7 +526,7 @@ class FileSearch::Worker : public QObject
                 if (entry.isSymLink() || (!entry.isFile() && !entry.isDir()) ||
                     ignored.match(entry.fileName()).hasMatch() || blocked(entry.filePath()))
                     continue;
-                cache.append({entry.filePath(), folded(entry.fileName()), entry.isDir()});
+                cache.append({entry.filePath(), Glob::fold(entry.fileName()), entry.isDir()});
                 if (entry.isDir())
                     queue.enqueue(entry.filePath());
             }
@@ -524,7 +577,7 @@ class FileSearch::Worker : public QObject
         if (!input.endsWith('/') && input != "~" && scores.contains(path))
             return;
         auto parent = input.endsWith('/') || input == "~" ? path : QFileInfo(path).absolutePath();
-        const auto prefix = path == parent ? QString() : folded(QFileInfo(path).fileName());
+        const auto prefix = path == parent ? QString() : Glob::fold(QFileInfo(path).fileName());
         if (!allowed(QFileInfo(parent)))
             return;
         QElapsedTimer timer;
@@ -535,7 +588,7 @@ class FileSearch::Worker : public QObject
         for (const auto &entry : QDirListing(parent, flags)) {
             if (cancelled() || timer.elapsed() > 80)
                 break;
-            const auto name = folded(entry.fileName());
+            const auto name = Glob::fold(entry.fileName());
             const double score = prefix.isEmpty() ? 75 : nameScore(name, {prefix});
             if (score && !blocked(entry.filePath()) && (!app || app->accepts(entry.filePath(), entry.isDir())))
                 scores[entry.filePath()] = score;
@@ -573,7 +626,8 @@ public:
         const auto slashKind = normalizeKind(input.section(' ', 0, 0).mid(1));
         if (input.startsWith('/') && kinds.contains(slashKind))
             input = "kind:" + input.mid(1);
-        if (input.startsWith('/') || input.startsWith("~/") || input == "~") {
+        const bool explicitPath = input.startsWith('/') || input.startsWith("~/") || input == "~";
+        if (explicitPath && !Glob::hasPattern(input)) {
             complete(input, scores, app, cancelled);
             publish(results(scores, app));
             return;
@@ -628,9 +682,14 @@ public:
                 sent = true;
             }
         };
+        QElapsedTimer globTime;
+        globTime.start();
         for (const auto &part : alternatives) {
             Filter filter;
-            if (!filter.parse(part))
+            if (explicitPath) {
+                if (!filter.setPath(part))
+                    continue;
+            } else if (!filter.parse(part))
                 continue;
             if (!filter.scope.isEmpty()) {
                 const QFileInfo scope(filter.scope);
@@ -641,9 +700,10 @@ public:
 
             int headerChecks = 0;
             auto consider = [&](const QString &path, const QString &name, bool dir, bool indexed) {
-                if (!filter.accepts(name, dir, indexed) || blocked(path))
+                if (!filter.accepts(name, dir, indexed) || blocked(path) ||
+                    (!indexed && filter.hasGlobs() && !filter.matches(name, path)))
                     return;
-                auto score = nameScore(name, filter.words);
+                auto score = filter.words.isEmpty() && filter.hasGlobs() ? 88. : nameScore(name, filter.words);
                 if (!score && !indexed)
                     return;
                 if (app && !app->accepts(path, dir))
@@ -664,6 +724,21 @@ public:
                 scores[path] = std::min(100.0, std::max(scores.value(path), score));
             };
 
+            // A direct path with a wildcard leaf has shell directory semantics.
+            // Read just one directory, including non-indexed and explicitly dotted files.
+            if (filter.directChildren && filter.properties.isEmpty()) {
+                QDirListing::IteratorFlags flags;
+                if (filter.showDotFiles)
+                    flags |= QDirListing::IteratorFlag::IncludeHidden;
+                for (const auto &entry : QDirListing(filter.scope, flags)) {
+                    if (cancelled() || globTime.elapsed() > 1500)
+                        break;
+                    if (entry.isSymLink() || ignored.match(entry.fileName()).hasMatch())
+                        continue;
+                    consider(entry.filePath(), Glob::fold(entry.fileName()), entry.isDir(), false);
+                }
+                continue;
+            }
             const bool indexed = settings.fileIndexingEnabled();
             // Query indexed names first, even when the local fuzzy cache is cold.
             // Separate content queries keep common terms from burying exact names.
@@ -686,10 +761,10 @@ public:
                         continue;
                     const QFileInfo file(path);
                     if (!ignored.match(file.fileName()).hasMatch() && allowed(file))
-                        consider(path, folded(file.fileName()), file.isDir(), true);
+                        consider(path, Glob::fold(file.fileName()), file.isDir(), true);
                 }
             };
-            if (indexed)
+            if (indexed && !filter.hasGlobs())
                 indexSearch(false);
             if (filter.properties.isEmpty() && !cancelled()) {
                 if (indexed && !scores.isEmpty())
@@ -702,7 +777,52 @@ public:
                     consider(entry.path, entry.name, entry.directory, false);
                 }
             }
-            if (indexed && !filter.namesOnly && filter.words.join(' ').size() >= 3 && !settings.onlyBasicIndexing()) {
+            if (filter.hasGlobs()) {
+                if (!scores.isEmpty())
+                    snapshot();
+                if (!indexed || cancelled() || scores.size() >= resultLimit)
+                    continue;
+                // Baloo token search cannot match arbitrary suffixes. Use its
+                // directory index for candidates and check names before stat().
+                // Each page is cancellable. Never pass a glob as a Baloo expression.
+                const auto root = filter.scope.isEmpty() ? QDir::homePath() : filter.scope;
+                Baloo::Query query;
+                query.setIncludeFolder(root);
+                query.setSortingOption(Baloo::Query::SortNone);
+                const auto expression = filter.indexQuery(false);
+                if (!expression.isEmpty())
+                    query.setSearchString(expression);
+                constexpr int pageSize = 65536;
+                query.setLimit(pageSize);
+                for (int offset = 0; !cancelled() && globTime.elapsed() < 1900; offset += pageSize) {
+                    query.setOffset(offset);
+                    int count = 0;
+                    auto hits = query.exec();
+                    while (hits.next()) {
+                        if (cancelled())
+                            return;
+                        if (++count % 512 == 0 && globTime.elapsed() >= 1900)
+                            break;
+                        const auto path = hits.filePath();
+                        if (!below(path, root) || path.contains("/.") || blocked(path))
+                            continue;
+                        const auto name = path.mid(path.lastIndexOf('/') + 1);
+                        const auto key = Glob::fold(name);
+                        if (!filter.matches(key, path) || ignored.match(name).hasMatch())
+                            continue;
+                        const QFileInfo file(path);
+                        if (allowed(file))
+                            consider(path, key, file.isDir(), true);
+                        if (scores.size() >= resultLimit * 2)
+                            break;
+                    }
+                    if (!scores.isEmpty())
+                        snapshot();
+                    if (count < pageSize || scores.size() >= resultLimit)
+                        break;
+                }
+            } else if (indexed && !filter.namesOnly && filter.words.join(' ').size() >= 3 &&
+                       !settings.onlyBasicIndexing()) {
                 if (!scores.isEmpty())
                     snapshot();
                 indexSearch(true);
