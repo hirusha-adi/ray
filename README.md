@@ -1,2 +1,93 @@
 # Ray
-A spotlight alternative for KDE on Wayland.
+
+A keyboard launcher for **Arch Linux, KDE Plasma 6 and Wayland**. Press **Meta+Space** (Win+Space) to open or hide it. Ray stays in Plasma’s system tray. The search window is a Wayland overlay, so it has no running-app task button.
+
+Ray uses KWin’s live blur through the rounded window region. Open **Settings** with **Ctrl+,** to change the neutral glass tint, switch to an opaque flat appearance, choose search sources, exclude folders or start at login. You can also switch to flat from the tray menu.
+
+## Build and run
+
+Tested on Arch with Plasma 6.8.4, KDE Frameworks 6.32 and Qt 6.12.1. Use an up-to-date Arch Plasma installation. Install any missing build and runtime packages.
+
+```sh
+sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules qt6-base qt6-wayland \
+    qt6-svg qt6-webengine layer-shell-qt kglobalaccel kglobalacceld kstatusnotifieritem \
+    kwindowsystem kservice krunner ki18n kiconthemes kio baloo libqalculate libical ffmpeg
+
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --install build
+"$HOME/.local/bin/ray" --background
+```
+
+The desktop entry expects `~/.local/bin` on the Plasma session’s PATH. For an uninstalled run use `./build/ray`. The first instance owns a session D-Bus name. Subsequent commands control that instance. Quit it before launching a newly built version.
+
+```sh
+ray --show
+ray --toggle
+ray --hide
+ray --settings
+ray --status
+ray --quit
+```
+
+The shortcut is registered through KDE while Ray runs. If another app owns Meta+Space or you want another binding, use **System Settings → Keyboard → Shortcuts → Ray**. Ray does not steal a conflicting binding. The tray icon is subject to Plasma’s system tray visibility settings.
+
+## Controls
+
+| Keys | What happens |
+| --- | --- |
+| ↑ / ↓ | Select the previous or next result, wrapping at either end |
+| ← / → | Cycle tabs both ways when the search box is empty |
+| Alt+← / Alt+→ | Cycle tabs while editing a query |
+| Ctrl+0 through Ctrl+5 | All, Apps, Files, Actions, Clipboard, History |
+| Enter or double-click | Open the result, launch an app, perform an action or copy an answer |
+| Tab or right-click | Show actions for the selected item, including application-specific actions |
+| Ctrl+K | Assign a short key to an app or action. Save an empty key to remove it |
+| Ctrl+Space | Preview the selected item. Space also works on a file selected with the arrows |
+| Ctrl+R | Reveal a file in the file manager |
+| Ctrl+C / Ctrl+Shift+C | Copy a result or its file path when no text is selected |
+| Esc | Leave preview, actions, settings or a tab, then dismiss Ray |
+
+Drag a file out to copy it. Drag the search icon or footer to reposition the overlay. The bottom-right handle resizes it. Settings can reset the size.
+
+## Searches to try
+
+| Type | Examples |
+| --- | --- |
+| Apps and system | `dolphin`, `/settings display`, `/windows`, `/actions screenshot` |
+| Files | `~/Downloads/`, `kind:pdf report`, `/images coast`, `pdfs from yesterday`, `in:Documents ext:md -draft` |
+| Metadata | `author:"Alex Doe"`, `modified:>=2026-01-01`, `tag:important`, `contains:"meeting notes"`, `from:alex to:sam` |
+| Math | `15% of 85`, `√144`, `sin(90°)`, `=sqrt(81) × 5 + sin(π/2)` |
+| Conversions | `5 miles in km`, `32°F in Celsius`, `100 USD to AUD`, `10am UTC to London` |
+| Time and language | `time in Tokyo`, `in 3 weeks`, `define aurora`, `synonyms for quick` |
+| Actions | `note Buy milk`, `random 1 100`, `upper hello`, `email alex@example.org Meeting`, `nowplaying` |
+| Reminders | `timer 5m`, `remind 10m check oven`, `/reminders`, `cancel timer` |
+| Other local sources | `/contacts Alex`, `/events picnic`, `/bookmarks`, `/tabs`, `/browserhistory kde` |
+| Browser results | `weather Melbourne`, `flight QF19`, `stock AAPL`, `maps Sydney`, `translate hello to French` |
+
+- To search compatible files, select an app, press **Tab**, and choose **Find files for …**. Ray uses the file types advertised by the app. Open a folder’s actions to narrow the search to that folder.
+- Preview supports plain text, images, the first page of a PDF and a still frame from video. Other files show metadata. Image actions include removing a solid backdrop into a new PNG. The original is preserved.
+- Calculations use a constrained offline Qalculate process. Currency rates come from the installed data files. Check the date in the result before relying on a conversion.
+- For local English definitions run `tools/install-wordnet.sh` once. This optional download verifies and installs [Princeton WordNet 3.1](https://wordnet.princeton.edu/) and its [license](https://wordnet.princeton.edu/license-and-commercial-use) in the user data directory.
+- Notes are new Markdown files in the KDE Documents directory under `Ray/`. Email, telephone and SMS actions hand off to installed handlers. Reminders use desktop notifications. Ray needs to be running for timely alerts and checks overdue reminders when it starts.
+
+## History and privacy
+
+**History** (Ctrl+5) lists selected results and actions with timestamps. Type to filter and press Enter to revisit a search. Ray does not repeat the action automatically. **Clear history** removes all Ray activity, including entries outside the current filter. **Settings → Record Ray history** pauses or resumes recording. Turning it off keeps entries already recorded. **Learn from selections** and **Reset ranking** separately control the hashed usage counts used for suggestions.
+
+History starts with this version, records actions rather than every keystroke, and is on by default. It can contain filenames, searches and result titles. Clipboard text, text transformations, draft contents, reminder text and browser-history result details are omitted from the log. Existing log entries are independent of later file exclusions. Clear history separately if necessary.
+
+Ray reads Klipper history only when you explicitly enter the Clipboard view or its search scope. Your clipboard and browser history remain managed by their respective apps. Browser history lookup requires the Plasma browser extension and a separate explicit `/browserhistory` search. Web shortcuts build links locally. Opening a web result sends its query to that provider in the browser.
+
+| Data | Default location |
+| --- | --- |
+| Settings, quick keys and hashed usage counts | `~/.config/Ray/ray.conf` |
+| Activity log, unencrypted and owner-only | `~/.local/share/ray/history.sqlite` |
+| Pending timers and reminders | `~/.local/share/ray/reminders.json` |
+| Optional dictionary | `~/.local/share/ray/wordnet/` |
+| Optional login entry | `~/.config/autostart/io.github.hirusha_adi.ray.desktop` |
+
+XDG directory overrides apply. To remove Ray, disable **Start at login**, clear History if desired, quit Ray, and remove the three paths listed in `build/install_manifest.txt`. User data is retained.
+
+See [Spotlight feature coverage](docs/spotlight.md) for the research, platform differences and search limits.
