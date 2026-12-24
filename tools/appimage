@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Package the tested Debian 13 amd64 build with its Qt and KDE libraries.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(awk '/^project\(ray VERSION / { print $3 }' CMakeLists.txt)
+deb=${1:-dist/debian-13/ray-launcher_${version}_amd64.deb}
+if [[ ! -f $deb ]]; then
+    echo "Build the Debian 13 package first with ./tools/package --container debian" >&2
+    exit 1
+fi
+work=$(mktemp -d)
+trap 'rm -r -- "$work"' EXIT
+cp packaging/appimage/{Dockerfile,bundle,runtime.LICENSE,*.metainfo.xml} "$work/"
+cp "$deb" "$work/ray.deb"
+docker buildx build --platform linux/amd64 --build-arg "RAY_VERSION=$version" \
+    --output "type=local,dest=$work/AppDir" "$work"
+chmod 755 "$work/AppDir"
+export ARCH=x86_64 VERSION=$version
+options=()
+if [[ -n ${APPIMAGE_RUNTIME:-} ]]; then options+=(--runtime-file "$APPIMAGE_RUNTIME"); fi
+out=dist/appimage
+mkdir -p "$out"
+name="Ray-$version-$ARCH.AppImage"
+"${APPIMAGETOOL:-appimagetool}" "${options[@]}" "$work/AppDir" "$out/$name"
+(cd "$out" && sha256sum "$name" > "$name.sha256")

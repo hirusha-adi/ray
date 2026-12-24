@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.hirusha_adi.ray</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Ray</name>
+  <summary>Launch apps and search files with the keyboard on KDE Plasma 6</summary>
+  <description>
+    <p>Press Meta+Space to launch apps, find files, preview documents and run actions from a keyboard-driven overlay. Ray supports KDE Plasma 6 on Wayland only.</p>
+    <p>Set reminders, save Markdown notes and assign shortcuts to your own Bash scripts. Use Tab to explore actions for the selected item.</p>
+  </description>
+  <developer id="io.github.hirusha_adi">
+    <name>Hirusha Adikari</name>
+  </developer>
+  <launchable type="desktop-id">io.github.hirusha_adi.ray.desktop</launchable>
+  <url type="homepage">https://github.com/hirusha-adi/ray</url>
+  <url type="bugtracker">https://github.com/hirusha-adi/ray/issues</url>
+  <releases>
+    <release version="0.1.0" date="2026-12-24"/>
+  </releases>
+</component>

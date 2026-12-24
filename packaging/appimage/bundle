@@ -1,0 +1,57 @@
+#!/bin/bash
+# Collect Ray and its Qt/KDE runtime in a clean Debian 13 container.
+set -euo pipefail
+export LC_ALL=C.UTF-8
+app=/AppDir
+id=io.github.hirusha_adi.ray
+dpkg-deb -x /tmp/ray.deb "$app"
+cd "$app"
+ln -s usr/bin/ray AppRun
+ln -s "usr/share/applications/$id.desktop" .
+ln -s "usr/share/icons/hicolor/scalable/apps/$id.svg" .
+rsvg-convert -w 256 -h 256 "$id.svg" -o .DirIcon
+
+# Keep plugin and library discovery local to Ray. In particular, do not pass
+# LD_LIBRARY_PATH or QT_PLUGIN_PATH overrides to apps or scripts it launches.
+printf '[Paths]\nPrefix=..\nPlugins=plugins\n' > usr/bin/qt.conf
+mkdir -p usr/plugins usr/lib
+cd /usr/lib/x86_64-linux-gnu/qt6/plugins
+plugins=(platforms/libqwayland*.so platforms/libqoffscreen.so
+    wayland-shell-integration/lib{layer,xdg}-shell.so wayland-graphics-integration-client/*.so
+    wayland-decoration-client/*.so platforminputcontexts/*.so
+    imageformats/*.so iconengines/*.so sqldrivers/libqsqlite.so
+    kf6/kwindowsystem/KF6WindowSystemKWaylandPlugin.so)
+cp --parents "${plugins[@]}" "$app/usr/plugins/"
+realpath "${plugins[@]}" > /tmp/bundled
+ldd /usr/bin/ray "${plugins[@]}" > /tmp/dependencies
+if grep 'not found' /tmp/dependencies; then exit 1; fi
+cd "$app"
+# Leave the system C/C++ runtimes, compositor and graphics driver stack on the host.
+awk '$2 == "=>" && $3 ~ /^\// {print $3}' /tmp/dependencies | sort -u |
+while read -r lib; do
+    case "${lib##*/}" in
+        libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|libgcc_s.so.*|libstdc++.so.*|\
+        libEGL*|libGL*|libOpenGL*|libdrm*|libgbm*|libwayland-*|libudev.*) continue ;;
+    esac
+    cp -L "$lib" usr/lib/
+    realpath "$lib" >> /tmp/bundled
+done
+patchelf --force-rpath --set-rpath '$ORIGIN/../lib' usr/bin/ray
+# Debian embeds a private libproxy path for libpxbackend. Both ship side by side here.
+for lib in usr/lib/*.so*; do
+    if [[ -n $(patchelf --print-rpath "$lib") ]]; then
+        patchelf --force-rpath --set-rpath '$ORIGIN' "$lib"
+    fi
+done
+
+# Include third-party notices and the Debian source package versions.
+cp -R /usr/share/common-licenses usr/share/
+sort -u /tmp/bundled | xargs dpkg-query -S | cut -d: -f1 | sort -u > /tmp/packages
+while read -r package; do
+    install -Dm644 "/usr/share/doc/$package/copyright" "usr/share/doc/$package/copyright"
+done < /tmp/packages
+xargs dpkg-query -W -f='${binary:Package}\t${source:Package}\t${source:Version}\n' < /tmp/packages \
+    > usr/share/doc/ray-launcher/bundled-packages.tsv
+test -e usr/plugins/wayland-shell-integration/liblayer-shell.so
+test -e usr/plugins/imageformats/libqsvg.so
+QT_QPA_PLATFORM=offscreen ./AppRun --version
