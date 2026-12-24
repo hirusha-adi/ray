@@ -1,0 +1,190 @@
+#include "actions.h"
+#include "search.h"
+#include <KLocalizedString>
+#include <QApplication>
+#include <QDBusConnection>
+#include <QTemporaryDir>
+#include <QtTest>
+
+class TestClipboard : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.klipper.klipper")
+public:
+    int calls = 0;
+public slots:
+    QStringList getClipboardHistoryMenu()
+    {
+        ++calls;
+        return {"alpha text", "", "other text", "αβγ"};
+    }
+};
+
+class SearchTest : public QObject
+{
+    Q_OBJECT
+    Search search;
+    QList<Result> rows;
+    TestClipboard klipper;
+    QString first() const { return rows.value(0).id; }
+
+private slots:
+    void initTestCase()
+    {
+        QObject::connect(&search, &Search::changed, this, [this](const QList<Result> &items) { rows = items; });
+        search.options.setValue("browser", false);
+        search.reload();
+    }
+    void scoped()
+    {
+        search.query("/apps dolphin", Search::All);
+        QVERIFY(first().startsWith("app:"));
+        for (const auto &row : std::as_const(rows))
+            QCOMPARE(row.category, "Applications");
+        search.query("/actions note", Search::All);
+        QCOMPARE(first(), "builtin:note");
+        search.query("note A private test note", Search::All);
+        QTest::qWait(250);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(first(), "builtin:note");
+        QCOMPARE(rows.first().payload, "A private test note");
+        search.remember(rows.first());
+
+        search.query("2+5", Search::All);
+        QVERIFY(rows.isEmpty());
+        QTRY_COMPARE(rows.value(0).title, "7");
+        search.query("~/some-unusual-location", Search::All);
+        QTest::qWait(220);
+        for (const auto &row : std::as_const(rows))
+            QCOMPARE(row.category, "Files");
+    }
+    void fileWorker()
+    {
+        const QString path = QDir::home().filePath("two words +.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        search.query(path, Search::Files);
+        QTRY_COMPARE(first(), "file:" + path);
+        search.options.setValue("exclude", QStringList{path});
+        search.reload();
+        search.query(path, Search::Files);
+        QTest::qWait(170);
+        QVERIFY(rows.isEmpty());
+        search.options.remove("exclude");
+        search.reload();
+        for (int i = 0; i < 500; ++i)
+            search.query("file " + QString::number(i), Search::Files);
+        search.query(path, Search::Files);
+        QTRY_COMPARE(first(), "file:" + path);
+        search.cancel(true);
+    }
+    void clipboard()
+    {
+        auto bus = QDBusConnection::sessionBus();
+        // Do not request a single history item without an isolated fake service.
+        QVERIFY(bus.registerService("org.kde.klipper"));
+        QVERIFY(bus.registerObject("/klipper", &klipper, QDBusConnection::ExportAllSlots));
+        search.query("alpha", Search::All);
+        QTest::qWait(70);
+        QCOMPARE(klipper.calls, 0);
+        search.query("alpha", Search::Clipboard);
+        QTRY_COMPARE(first(), "clip:0");
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(klipper.calls, 1);
+        search.query("/clipboard β", Search::All);
+        QTRY_COMPARE(first(), "clip:3");
+        search.remember(rows.first());
+
+        search.query("other", Search::Clipboard);
+        search.query("upper abc", Search::All);
+        QTest::qWait(60);
+        QCOMPARE(rows.first().title, "ABC");
+        search.options.setValue("clipboard", false);
+        search.query("", Search::Clipboard);
+        QVERIFY(rows.isEmpty());
+    }
+    void aliasesAndHistory()
+    {
+        QVERIFY(search.setAlias("builtin:note", "nn"));
+        QVERIFY(!search.setAlias("builtin:upper", "nn"));
+        QVERIFY(!search.setAlias("builtin:note", "a long phrase"));
+        search.query("nn test", Search::All);
+        QCOMPARE(first(), "builtin:note");
+        QCOMPARE(rows.first().payload, "test");
+        QVERIFY(search.setAlias("builtin:note", ""));
+        search.query("Dolphin", Search::Apps);
+        QVERIFY(first().startsWith("app:"));
+        const auto item = rows.first();
+        search.remember(item);
+
+        search.query("", Search::All);
+        QCOMPARE(first(), item.id);
+        search.forget();
+
+        QVERIFY(search.options.value("usage").toMap().isEmpty());
+    }
+    void activity()
+    {
+        QVERIFY(search.clearHistory());
+        search.query("Dolphin", Search::Apps);
+        search.record(rows.first());
+        search.query("note Secret note", Search::All);
+        search.record(rows.first());
+        search.query("sensitive clip", Search::Clipboard);
+        search.record({"clip:3", "sensitive clip", {}, "edit-paste", "Clipboard", "sensitive clip"});
+        search.query("", Search::Activity);
+        QCOMPARE(rows.size(), 3);
+        QCOMPARE(rows.first().title, "Clipboard item");
+        QCOMPARE(rows.last().payload, "Dolphin");
+        search.query("sensitive", Search::Activity);
+        QVERIFY(rows.isEmpty());
+        search.query("/history Secret", Search::All);
+        QVERIFY(rows.isEmpty());
+        search.options.setValue("history", false);
+        search.query("Kate", Search::Apps);
+        search.record(rows.first());
+        search.query("", Search::Activity);
+        QCOMPARE(rows.size(), 3);
+        QVERIFY(search.clearHistory());
+        search.query("", Search::Activity);
+        QVERIFY(rows.isEmpty());
+        search.options.setValue("history", true);
+    }
+    void urlsAndNotes()
+    {
+        QVERIFY(Actions::directUrl("file:///home/me/document").isEmpty());
+        QVERIFY(Actions::directUrl("javascript:test").isEmpty());
+        QCOMPARE(Actions::directUrl("example.org").scheme(), "https");
+        search.query("c++ & 100%", Search::All);
+        QTRY_VERIFY(std::any_of(rows.begin(), rows.end(), [](const Result &r) { return r.id == "web:search"; }));
+        QCOMPARE(rows.last().payload, "https://duckduckgo.com/?q=c%2B%2B%20%26%20100%25");
+        search.options.setValue("web", false);
+        search.query("weather Oslo", Search::All);
+        QTest::qWait(250);
+        for (const auto &row : std::as_const(rows))
+            QVERIFY(row.category != "Web");
+        QString error;
+        QFile note(Actions::makeNote("Testing a note", &error));
+        QVERIFY2(note.open(QIODevice::ReadOnly), qPrintable(error));
+        QCOMPARE(note.readAll(), "Testing a note\n");
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QTemporaryDir temp;
+    if (!temp.isValid())
+        return 1;
+    qputenv("HOME", temp.path().toUtf8());
+    qputenv("XDG_CONFIG_HOME", temp.filePath("config").toUtf8());
+    qputenv("XDG_DATA_HOME", temp.filePath("data").toUtf8());
+    qputenv("XDG_CACHE_HOME", temp.filePath("cache").toUtf8());
+    QApplication app(argc, argv);
+    app.setApplicationName("raytest");
+    app.setOrganizationName("RayTest");
+    KLocalizedString::setApplicationDomain("ray");
+    SearchTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+#include "search_test.moc"

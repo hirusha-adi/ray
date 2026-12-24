@@ -1,0 +1,205 @@
+#include "launcher.h"
+#include <LayerShellQt/Window>
+#include <QApplication>
+#include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QGridLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSlider>
+#include <QStandardPaths>
+#include <QWindow>
+
+using Layer = LayerShellQt::Window;
+
+QWidget *Launcher::makeSettings()
+{
+    auto *pane = new QWidget;
+    auto *layout = new QVBoxLayout(pane);
+    layout->setContentsMargins(16, 12, 16, 12);
+    layout->setSpacing(12);
+    auto *top = new QHBoxLayout;
+    auto *title = new QLabel("Ray settings");
+    title->setStyleSheet("font-size:22px;font-weight:600;");
+    top->addWidget(title);
+    top->addStretch();
+    auto *done = new QPushButton("Save");
+    done->setStyleSheet("background:#96d6ff;color:#162437;font-weight:600;padding:8px 18px;");
+    auto *cancel = new QPushButton("Cancel");
+    top->addWidget(cancel);
+    top->addWidget(done);
+    layout->addLayout(top);
+    connect(done, &QPushButton::clicked, this, &Launcher::saveSettings);
+    connect(cancel, &QPushButton::clicked, this, [this] { showPreferences(false); });
+    auto *appearance = new QHBoxLayout;
+    auto *labelTint = new QLabel("Glass tint");
+    labelTint->setStyleSheet("font-size:14px;font-weight:600;");
+    appearance->addWidget(labelTint);
+    tint = new QSlider(Qt::Horizontal);
+    tint->setAccessibleName("Glass tint");
+    tint->setRange(35, 90);
+    tint->installEventFilter(this);
+    tint->setStyleSheet("QSlider::groove:horizontal {height:4px;background:#93969b;border-radius:2px;}"
+                        "QSlider::sub-page:horizontal {background:#e8ebef;} QSlider::handle:horizontal "
+                        "{background:white;width:16px;margin:-6px 0;border-radius:8px;}");
+    appearance->addWidget(tint, 1);
+    auto *value = new QLabel;
+    value->setFixedWidth(48);
+    value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    connect(tint, &QSlider::valueChanged, this, [this, value](int amount) {
+        value->setText(QString::number(amount) + "%");
+        update();
+    });
+    appearance->addWidget(value);
+    layout->addLayout(appearance);
+    auto *opts = new QGridLayout;
+    opts->setVerticalSpacing(14);
+    opts->setHorizontalSpacing(20);
+    const QList<QPair<QString, QString>> items{
+        {"flat", "Flat instead of glass"}, {"autostart", "Start at login"},
+        {"files", "Files and folders"},    {"browser", "Bookmarks, tabs and history"},
+        {"web", "Web search links"},       {"answers", "Instant answers"},
+        {"clipboard", "Clipboard view"},   {"learn", "Learn from selections"},
+        {"history", "Record Ray history"}};
+    int i = 0;
+    for (const auto &[key, label] : items) {
+        auto *box = new QCheckBox(label);
+        box->setObjectName(key);
+        box->installEventFilter(this);
+        flags[key] = box;
+        opts->addWidget(box, i / 2, i % 2);
+        ++i;
+    }
+    connect(flags["flat"], &QCheckBox::toggled, tint, &QSlider::setDisabled);
+    connect(flags["flat"], &QCheckBox::toggled, this, [this] {
+        updateBlur();
+        update();
+    });
+    layout->addLayout(opts);
+    layout->addSpacing(4);
+    auto *label = new QLabel("Exclude files and folders from search");
+    label->setStyleSheet("font-size:14px;font-weight:600;");
+    layout->addWidget(label);
+    exclusions = new QPlainTextEdit;
+    exclusions->setPlaceholderText("One absolute path per line, e.g. ~/Documents/Private");
+    exclusions->setStyleSheet("QPlainTextEdit {background:rgba(6,10,21,110);color:white;border:1px solid "
+                              "#435069;border-radius:8px;padding:7px;font-size:14px;}");
+    auto *validation = new QLabel("Each path must start with / or ~/");
+    validation->setStyleSheet("color:#ffbcc8;font-size:12px;");
+    validation->setObjectName("validation");
+    validation->hide();
+    connect(exclusions, &QPlainTextEdit::textChanged, validation, &QWidget::hide);
+    exclusions->setMinimumHeight(54);
+    exclusions->installEventFilter(this);
+    layout->addWidget(exclusions, 1);
+    layout->addWidget(validation);
+    auto *foot = new QHBoxLayout;
+    auto *clear = new QPushButton("Reset ranking");
+    auto *reset = new QPushButton("Reset window size");
+    foot->addWidget(clear);
+    foot->addWidget(reset);
+    foot->addStretch();
+    layout->addLayout(foot);
+    connect(clear, &QPushButton::clicked, this, [this, clear] {
+        engine.forget();
+        clear->setText("History cleared");
+        QTimer::singleShot(1800, clear, [clear] { clear->setText("Reset ranking"); });
+    });
+    connect(reset, &QPushButton::clicked, this, [this] {
+        engine.options.remove("size");
+        updateSize();
+        if (QGuiApplication::platformName().startsWith("wayland"))
+            Layer::get(windowHandle())->setMargins({});
+    });
+    for (auto *b : {clear, reset, done, cancel})
+        b->installEventFilter(this);
+    return pane;
+}
+
+namespace
+{
+QString startupFile()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation) +
+           "/autostart/io.github.hirusha_adi.ray.desktop";
+}
+} // namespace
+
+void Launcher::preferences()
+{
+    if (!isVisible())
+        summon();
+    showPreferences(true);
+}
+
+void Launcher::showPreferences(bool visible)
+{
+    pendingEnter.stop();
+    if (visible)
+        mainPane->hide();
+    settings->setVisible(visible);
+    if (!visible)
+        mainPane->show();
+    if (visible) {
+        for (auto it = flags.cbegin(); it != flags.cend(); ++it)
+            it.value()->setChecked(engine.option(it.key()));
+        tint->setValue(engine.options.value("tint", 57).toInt());
+        flags["flat"]->setChecked(flat());
+        flags["autostart"]->setChecked(QFileInfo::exists(startupFile()));
+        exclusions->setPlainText(engine.options.value("exclude").toStringList().join('\n'));
+        flags["flat"]->setFocus();
+    } else {
+        field->setFocus();
+    }
+    updateBlur();
+    update();
+}
+
+void Launcher::saveSettings()
+{
+    QStringList directories;
+    for (QString path : exclusions->toPlainText().split('\n', Qt::SkipEmptyParts)) {
+        path = path.trimmed();
+        if (path == "~" || path.startsWith("~/"))
+            path.replace(0, 1, QDir::homePath());
+        if (path.isEmpty())
+            continue;
+        if (!QDir::isAbsolutePath(path)) {
+            settings->findChild<QLabel *>("validation")->show();
+            exclusions->setFocus();
+            return;
+        }
+        directories << QDir::cleanPath(path);
+    }
+    directories.removeDuplicates();
+    if (engine.options.value("exclude").toStringList() != directories)
+        engine.forget();
+    engine.options.setValue("exclude", directories);
+    for (auto it = flags.cbegin(); it != flags.cend(); ++it)
+        if (it.key() != "autostart")
+            engine.options.setValue(it.key(), it.value()->isChecked());
+    engine.options.setValue("tint", tint->value());
+    setFlat(flags["flat"]->isChecked());
+    bool success = true;
+    QFile startup(startupFile());
+    if (flags["autostart"]->isChecked() && !startup.exists()) {
+        QDir().mkpath(QFileInfo(startup).absolutePath());
+        QString path = QCoreApplication::applicationFilePath();
+        path.replace("%", "%%").replace("\\", "\\\\\\\\").replace("\"", "\\\"");
+        const QByteArray data = "[Desktop Entry]\nType=Application\nName=Ray\nExec=\"" + path.toUtf8() +
+                                "\" --background\nIcon=io.github.hirusha_adi.ray\nStartupNotify=false\n";
+        success = startup.open(QIODevice::WriteOnly | QIODevice::NewOnly) && startup.write(data) == data.size() &&
+                  startup.flush();
+    } else if (!flags["autostart"]->isChecked() && startup.exists()) {
+        success = startup.remove();
+    }
+    engine.options.sync();
+    engine.reload();
+    showPreferences(false);
+    setMode(Search::All);
+    edit({});
+    notify(success ? "Settings saved" : "Could not update the login item");
+}

@@ -1,0 +1,217 @@
+#include "filesearch.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+class FileSearchTest : public QObject
+{
+    Q_OBJECT
+
+    static void writeFile(const QString &relative, const QByteArray &data = {})
+    {
+        const QString path = QDir::home().filePath(relative);
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(data), data.size());
+    }
+
+    static QStringList matches(const QString &text, const QStringList &skip = {}, const QString &desktopId = {})
+    {
+        FileSearch search;
+        search.setExclusions(skip);
+        QSignalSpy spy(&search, &FileSearch::ready);
+        search.search(text, 123, desktopId);
+        if (!spy.wait(3000))
+            return {"TIMEOUT"};
+        QStringList paths;
+        for (const auto &row : spy.first()[1].value<QList<Result>>())
+            paths << QDir::home().relativeFilePath(row.payload);
+        return paths;
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        writeFile(".config/baloofilerc", "[Basic Settings]\nIndexing-Enabled=false\n");
+        // Keep the OS's MIME definitions while indexing only the synthetic app fixtures.
+        QVERIFY(QDir::home().mkpath(".local/share"));
+        QVERIFY(QFile::link("/usr/share/mime", QDir::home().filePath(".local/share/mime")));
+        writeFile(".local/share/applications/ray-pdf.desktop",
+                  "[Desktop Entry]\nType=Application\nName=Ray PDF\nExec=/usr/bin/true %f\n"
+                  "MimeType=application/pdf;application/octet-stream;\n");
+        writeFile(".local/share/applications/ray-text.desktop",
+                  "[Desktop Entry]\nType=Application\nName=Ray Text\nExec=/usr/bin/true %f\n"
+                  "MimeType=text/plain;\n");
+        writeFile(".local/share/applications/ray-none.desktop",
+                  "[Desktop Entry]\nType=Application\nName=Ray None\nExec=/usr/bin/true\n");
+        writeFile("report.pdf");
+        writeFile("Documents/Quarterly report.pdf");
+        writeFile("My folder/Café.png");
+        writeFile("My folder/Invoice.txt");
+        writeFile("My folder/January.eml", "From: Alex Doe\r\nTo: Ren\r\n\r\nFrom: Morgan\r\n");
+        writeFile("My folder/January.ics");
+        writeFile("My folder/January.vcf");
+        writeFile("Private/Secret.txt");
+        writeFile("Private/Accounts/HiddenLedger.txt");
+        writeFile("Private2/Public.txt");
+        writeFile(".hidden/Ghost.txt");
+        QVERIFY(QFile::link(QDir::home().filePath("Private"), QDir::home().filePath("Link")));
+    }
+
+    void relevance()
+    {
+        QCOMPARE(matches("report"), QStringList({"report.pdf", "Documents/Quarterly report.pdf"}));
+        QCOMPARE(matches("invce"), QStringList({"My folder/Invoice.txt"}));
+        QCOMPARE(matches("cAfÉ"), QStringList({"My folder/Café.png"}));
+        QCOMPARE(matches("cafe"), QStringList({"My folder/Café.png"}));
+        QCOMPARE(matches("kind:folder My"), QStringList({"My folder"}));
+        QCOMPARE(matches("kind:pdf -quarterly"), QStringList({"report.pdf"}));
+        QCOMPARE(matches("name:report NOT quarterly"), QStringList({"report.pdf"}));
+        QCOMPARE(matches("name:report OR January").size(), 5);
+    }
+
+    void metadata()
+    {
+        QCOMPARE(matches("kind:contacts"), QStringList({"My folder/January.vcf"}));
+        QCOMPARE(matches("kind:event"), QStringList({"My folder/January.ics"}));
+        QCOMPARE(matches("from:\"Alex Doe\" to:ren"), QStringList({"My folder/January.eml"}));
+        QVERIFY(matches("from:morgan").isEmpty());
+        QCOMPARE(matches("pdfs from today").size(), 2);
+        QCOMPARE(matches("kind:images date:" + QDate::currentDate().toString(Qt::ISODate)).size(), 1);
+        QVERIFY(matches("modified:yesterday").isEmpty());
+        QVERIFY(matches("modified:<today").isEmpty());
+        QCOMPARE(matches("modified:>=today ext:pdf").size(), 2);
+        QVERIFY(matches("modified:invalid").isEmpty());
+        QCOMPARE(matches("/PDF").size(), 2);
+        QCOMPARE(matches("ext:png in:\"" + QDir::homePath() + "/My folder\""), QStringList({"My folder/Café.png"}));
+    }
+
+    void pathCompletionAndPrivacy()
+    {
+        QCOMPARE(matches("~/My folder/Inv"), QStringList({"My folder/Invoice.txt"}));
+        QCOMPARE(matches(QDir::home().filePath("report.pdf")), QStringList({"report.pdf"}));
+        const QStringList skip{QDir::home().filePath("Private/")};
+        QVERIFY(matches("Secret", skip).isEmpty());
+        QVERIFY(matches("~/Private/Secret.txt", skip).isEmpty());
+        QVERIFY(matches("~/Link/Secret.txt", skip).isEmpty());
+        QVERIFY(matches("in:Link", skip).isEmpty());
+        QVERIFY(matches("HiddenLedger", skip).isEmpty());
+        QVERIFY(matches("in:Link/Accounts", skip).isEmpty());
+        QVERIFY(matches("~/Link/Accounts/HiddenLedger.txt", skip).isEmpty());
+        QVERIFY(matches("Secret", {QDir::home().filePath("Link")}).isEmpty());
+        QVERIFY(matches("~/Private/Secret.txt", {QDir::home().filePath("Link")}).isEmpty());
+        QVERIFY(matches("~/Private2/../Private/Secret.txt", skip).isEmpty());
+        QCOMPARE(matches("Public", skip), QStringList({"Private2/Public.txt"}));
+        QVERIFY(matches("Ghost").isEmpty());
+    }
+
+    void cancellationAndScopeChanges()
+    {
+        FileSearch search;
+        QSignalSpy spy(&search, &FileSearch::ready);
+        search.search("Secret", 8);
+        search.cancel();
+        QTest::qWait(75);
+        QVERIFY(spy.isEmpty());
+        search.search("Secret", 9);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.first()[1].value<QList<Result>>().size(), 1);
+        search.setExclusions({QDir::home().filePath("Private")});
+        search.search("Secret", 10);
+        QVERIFY(spy.wait(3000));
+        QVERIFY(spy.last()[1].value<QList<Result>>().isEmpty());
+    }
+
+    void applicationScope()
+    {
+        const QString pdf = "ray-pdf.desktop";
+        const QString editor = "ray-text.desktop";
+        QCOMPARE(matches("report", {}, pdf), QStringList({"report.pdf", "Documents/Quarterly report.pdf"}));
+        QVERIFY(matches("report", {}, editor).isEmpty());
+        QVERIFY(matches("kind:image", {}, pdf).isEmpty());
+        QVERIFY(matches("report", {}, "ray-none.desktop").isEmpty());
+        QVERIFY(matches("report", {}, "ray-missing.desktop").isEmpty());
+        QVERIFY(matches("report", {}, "../ray-pdf.desktop").isEmpty());
+        writeFile("Checklist.md");
+        QCOMPARE(matches("Checklist", {}, editor), QStringList({"Checklist.md"}));
+        QCOMPARE(matches("~/report.pdf", {}, pdf), QStringList({"report.pdf"}));
+        QVERIFY(matches("~/report.pdf", {}, editor).isEmpty());
+        QVERIFY(matches("Secret", {QDir::home().filePath("Private")}, editor).isEmpty());
+        QCOMPARE(matches("~/My folder/", {}, pdf).size(), 0);
+        QVERIFY(QFile::link(QDir::home().filePath("report.pdf"), QDir::home().filePath("Alias.txt")));
+        QVERIFY(matches("~/Alias.txt", {}, editor).isEmpty());
+
+        const auto base = QUrl::fromLocalFile(QDir::homePath() + '/').toEncoded();
+        writeFile(".local/share/recently-used.xbel",
+                  "<xbel version=\"1.0\"><bookmark href=\"" + base +
+                      "report.pdf\" modified=\"2025-01-01T12:00:00Z\"/>"
+                      "<bookmark href=\"" +
+                      base + "My%20folder/Invoice.txt\" modified=\"2025-01-02T12:00:00Z\"/></xbel>");
+        QCOMPARE(matches("", {}, pdf), QStringList({"report.pdf"}));
+        QCOMPARE(matches("", {}, editor), QStringList({"My folder/Invoice.txt"}));
+        QVERIFY(matches("", {}, "ray-missing.desktop").isEmpty());
+        QVERIFY(matches("", {QDir::home().filePath("My folder")}, editor).isEmpty());
+
+        FileSearch search;
+        QSignalSpy spy(&search, &FileSearch::ready);
+        search.search("report", 41, pdf);
+        search.search("report", 42, editor);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.first().first().toULongLong(), 42);
+        QVERIFY(spy.first()[1].value<QList<Result>>().isEmpty());
+        search.search("report", 43);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last()[1].value<QList<Result>>().size(), 2);
+        QVERIFY(QFile::remove(QDir::home().filePath(".local/share/recently-used.xbel")));
+    }
+
+    void boundedResults()
+    {
+        for (int i = 0; i < 2000; ++i)
+            writeFile("Large/Note-" + QString::number(i) + ".txt");
+        const auto rows = matches("in:Large Note");
+        QCOMPARE(rows.size(), 32);
+        QCOMPARE(matches("in:Large Note-1983.txt").first(), QString("Large/Note-1983.txt"));
+        QVERIFY(matches(QString(20000, 'x')).isEmpty());
+    }
+
+    void latestGenerationWins()
+    {
+        FileSearch search;
+        QSignalSpy spy(&search, &FileSearch::ready);
+        for (int i = 0; i < 200; ++i)
+            search.search("old", i);
+        search.search("Café", 200);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.first().first().toULongLong(), 200);
+        QCOMPARE(spy.first()[1].value<QList<Result>>().size(), 1);
+        QFile::remove(QDir::home().filePath("My folder/Café.png"));
+        search.search("Café", 201);
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(spy.last()[1].value<QList<Result>>().size(), 0);
+    }
+};
+
+// A private, unindexed home keeps tests deterministic and never touches the user's index.
+int main(int argc, char **argv)
+{
+    QTemporaryDir home;
+    if (!home.isValid())
+        return 1;
+    qputenv("HOME", home.path().toUtf8());
+    qputenv("XDG_CONFIG_HOME", home.filePath(".config").toUtf8());
+    qputenv("XDG_DATA_HOME", home.filePath(".local/share").toUtf8());
+    qputenv("XDG_DATA_DIRS", home.filePath(".local/share").toUtf8());
+    qputenv("XDG_CACHE_HOME", home.filePath(".cache").toUtf8());
+    QCoreApplication app(argc, argv);
+    FileSearchTest test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "filesearch_test.moc"

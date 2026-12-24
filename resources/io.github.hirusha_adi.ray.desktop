@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Ray
+GenericName=Desktop Search
+Comment=Find apps and files, run actions and calculate
+Exec=ray --show
+Icon=io.github.hirusha_adi.ray
+Categories=Utility;Qt;KDE;
+Keywords=search;launcher;calculator;spotlight;
+StartupNotify=false
+Terminal=false
