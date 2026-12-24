@@ -9,30 +9,48 @@ as_root() {
 
 deps=0
 install_package=0
-for arg in "$@"; do
-    case "$arg" in
+container=
+while (( $# )); do
+    case "$1" in
         --deps) deps=1 ;;
         --install) deps=1; install_package=1 ;;
+        --container)
+            case "${2:-}" in
+                arch|debian|ubuntu) container=$2; shift ;;
+                *) die "Choose --container arch, debian or ubuntu." ;;
+            esac ;;
         --help|-h)
-            echo "Usage: tools/package [--deps | --install]"
+            echo "Usage: tools/package [--deps | --install | --container DISTRO]"
             echo "Build and test a native Ray package in dist/."
             echo "  --deps     Install build dependencies first."
             echo "  --install  Install build dependencies, build, then install the package."
+            echo "  --container arch|debian|ubuntu  Build in Docker without installing on the host."
             exit 0 ;;
-        *) die "Unknown option $arg. Try tools/package --help." ;;
+        *) die "Unknown option $1. Try tools/package --help." ;;
     esac
+    shift
 done
 
 cd "$(dirname "$0")/.."
 root=$PWD
+export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
+[[ $CMAKE_BUILD_PARALLEL_LEVEL =~ ^[1-9][0-9]*$ ]] || die "Set CMAKE_BUILD_PARALLEL_LEVEL to a positive integer."
+sources=(CMakeLists.txt src tests resources LICENSE README.md docs)
+if [[ -n $container ]]; then
+    (( ! deps )) || die "Container builds cannot be combined with --deps or --install."
+    docker buildx version >/dev/null || die "Container builds require Docker with Buildx."
+    tar -cf - "${sources[@]}" tools/package packaging/{Dockerfile,arch/PKGBUILD} \
+        debian/{changelog,control,copyright,rules,source/format} |
+        docker buildx build --file packaging/Dockerfile --build-arg "DISTRO=$container" \
+            --build-arg CMAKE_BUILD_PARALLEL_LEVEL --output type=local,dest=dist -
+    exit 0
+fi
 source /etc/os-release
 case " $ID ${ID_LIKE:-} " in
     *" arch "*) family=arch ;;
     *" debian "*|*" ubuntu "*) family=deb ;;
     *) die "Unsupported build host $ID." ;;
 esac
-export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
-[[ $CMAKE_BUILD_PARALLEL_LEVEL =~ ^[1-9][0-9]*$ ]] || die "Set CMAKE_BUILD_PARALLEL_LEVEL to a positive integer."
 version=$(awk '/^project\(ray VERSION / { print $3 }' CMakeLists.txt)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Cannot read project version."
 output="$root/dist/$ID${VERSION_ID:+-$VERSION_ID}"
@@ -41,7 +59,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 source_dir="ray-launcher-$version"
 mkdir -p "$work/$source_dir" "$output"
-cp -R CMakeLists.txt src tests resources LICENSE README.md docs "$work/$source_dir/"
+cp -R "${sources[@]}" "$work/$source_dir/"
 
 case "$family" in
     arch)
