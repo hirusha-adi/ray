@@ -3,12 +3,13 @@
 </h1>
 
 <p align="center">
-  <strong>Ray is a keyboard launcher for KDE Plasma 6 on Wayland.</strong><br>
+  <strong>Ray is a keyboard launcher for KDE Plasma 6 on Wayland only.</strong><br>
   Find a lost PDF, launch an app, or run that script whose path you can never remember.
 </p>
 
 <p align="center">
-  <a href="#install"><strong>Install Ray</strong></a> ·
+  <a href="https://github.com/hirusha-adi/ray/releases/latest"><strong>Download Ray</strong></a> ·
+  <a href="#install">Install</a> ·
   <a href="#searches-to-try">Try a search</a> ·
   <a href="#kde-integrations">KDE integrations</a> ·
   <a href="#bash-shortcuts">Bash shortcuts</a> ·
@@ -37,6 +38,35 @@ Now open Ray, type `d` and press <kbd>Enter</kbd>. You can give your favourite a
 
 ## Install
 
+**KDE Plasma 6 on Wayland only.** Ray uses KWin and Plasma services. X11 sessions and other desktop environments are unsupported.
+
+Choose **one** x86-64 download from the [latest release](https://github.com/hirusha-adi/ray/releases/latest). The two `.deb` packages target different library versions. On Ubuntu, enable Universe first.
+
+| Native package | Run from the download folder |
+| --- | --- |
+| Debian 13 | `sudo apt install ./ray-launcher_0.1.0_debian13_amd64.deb` |
+| Ubuntu 26.04 | `sudo apt install ./ray-launcher_0.1.0_ubuntu26.04_amd64.deb` |
+| Arch Linux | `sudo pacman -U ./ray-launcher-0.1.0-1-x86_64.pkg.tar.zst` |
+| Arch Linux, gzip | `sudo pacman -U ./ray-launcher-0.1.0-1-x86_64.pkg.tar.gz` |
+
+Download `SHA256SUMS` alongside your file and run `sha256sum --check --ignore-missing SHA256SUMS` to check it before installation. Both pacman archives contain the same package. GitHub’s **Source code** archives are for building from source.
+
+After installing a native package, open **Ray** from Plasma’s application menu or run `ray --show`.
+
+### Try the AppImage
+
+Save `Ray-0.1.0-x86_64.AppImage` somewhere you plan to keep it, especially if you enable **Start at login**. In that folder, run these commands as your regular user.
+
+```sh
+chmod +x Ray-0.1.0-x86_64.AppImage
+./Ray-0.1.0-x86_64.AppImage --show
+```
+
+The AppImage bundles Qt and KDE libraries. It targets Debian 13 or newer systems with glibc 2.39+ and a recent C++ runtime. It still needs a KDE Plasma 6 Wayland session. Install `qalc` for calculations and unit conversions, and `ffmpeg` for video previews. If FUSE is unavailable, try `./Ray-0.1.0-x86_64.AppImage --appimage-extract-and-run --show`.
+
+<details>
+<summary>Build and install a native package from source</summary>
+
 Run these commands as your regular user on **Arch Linux**, **Debian 13** or **Ubuntu 26.04** with Plasma. On Ubuntu, enable Universe first. The installer asks your package manager for missing dependencies, builds Ray, runs the tests and installs a native package.
 
 ```sh
@@ -46,9 +76,13 @@ cd ray
 /usr/bin/ray --show
 ```
 
+</details>
+
+### First launch
+
 Ray opens over your desktop. Press <kbd>Meta</kbd> + <kbd>Space</kbd> (Win+Space) to hide it or bring it back. If another app owns that shortcut, pick a new one under **System Settings → Keyboard → Shortcuts → Ray**.
 
-**Want Ray waiting for you at login?** Press <kbd>Ctrl</kbd> + <kbd>,</kbd> and enable **Start at login**. To start Ray in the tray with the launcher hidden, run `/usr/bin/ray --background`.
+**Want Ray waiting for you at login?** Press <kbd>Ctrl</kbd> + <kbd>,</kbd> and enable **Start at login**. Use `--background` to start Ray in the tray with the launcher hidden.
 
 <details>
 <summary>Other distributions and upgrades from a local build</summary>
@@ -209,7 +243,7 @@ Patterns also work for apps, actions, reminders, clipboard items and Ray history
 | Optional dictionary | `~/.local/share/ray/wordnet/` |
 | Optional login entry | `~/.config/autostart/io.github.hirusha_adi.ray.desktop` |
 
-XDG directory overrides apply. To remove Ray, disable **Start at login**, clear History if desired and quit Ray. Use `sudo pacman -R ray-launcher` on Arch or `sudo apt remove ray-launcher` on Debian and Ubuntu. For a per-user CMake install, remove the files listed in that build’s `build/install_manifest.txt`. User data is retained.
+XDG directory overrides apply. To remove Ray, disable **Start at login**, clear History if desired and quit Ray. Use `sudo pacman -R ray-launcher` on Arch or `sudo apt remove ray-launcher` on Debian and Ubuntu. For the AppImage, delete the downloaded file. For a per-user CMake install, remove the files listed in that build’s `build/install_manifest.txt`. User data is retained.
 
 See [Spotlight feature coverage](docs/spotlight.md) for the research, platform differences and search limits.
 
@@ -222,8 +256,11 @@ See [Spotlight feature coverage](docs/spotlight.md) for the research, platform d
 | `./tools/package --container arch` | Build an Arch `.pkg.tar.zst` in Docker. |
 | `./tools/package --container debian` | Build a Debian 13 `.deb` in Docker. |
 | `./tools/package --container ubuntu` | Build an Ubuntu 26.04 `.deb` in Docker. |
+| `./tools/appimage` | Turn the Debian 13 package into an x86-64 AppImage in `dist/appimage/`. |
 
 The package and its SHA-256 checksum go in `dist/<distribution>[-<version>]/`. Container builds require Docker with Buildx and leave host packages alone. Each build uses a snapshot of the current working tree, including local source edits. Set `CMAKE_BUILD_PARALLEL_LEVEL` to change the default of four build jobs.
+
+For the AppImage, run `./tools/package --container debian` first. Install [appimagetool](https://github.com/AppImage/appimagetool) on your PATH or set `APPIMAGETOOL` to its executable path. The build uses Docker with Buildx. Set `APPIMAGE_RUNTIME` to a local [x86-64 runtime](https://github.com/AppImage/type2-runtime) to use it instead of the automatic download.
 
 To install an existing package, choose the directory matching your distribution and architecture. The Debian and Ubuntu packages use different library versions even when their filenames match. From that directory, verify the checksum and install the matching file. Adjust the version and architecture in these examples as needed.
 
