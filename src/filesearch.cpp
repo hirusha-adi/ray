@@ -199,8 +199,16 @@ struct Filter {
             return true;
         }
         auto &patterns = negative ? forbidden : required;
+        if (!negative && value.startsWith('.'))
+            showDotFiles = true;
         patterns.emplaceBack(value);
         return patterns.last().isValid();
+    }
+
+    static qsizetype firstPattern(const QString &value)
+    {
+        static const QRegularExpression syntax(R"([*?\[{])");
+        return value.indexOf(syntax);
     }
 
     // Peel off the literal prefix so e.g. ~/Projects/*/src/**/*.cpp
@@ -209,7 +217,7 @@ struct Filter {
     {
         if (pathPattern)
             return false;
-        auto start = value.indexOf(QRegularExpression(R"([*?\[{])"));
+        auto start = firstPattern(value);
         auto slash = value.lastIndexOf('/', start);
         const auto prefix = value.left(slash + 1);
         if (!prefix.isEmpty()) {
@@ -221,11 +229,12 @@ struct Filter {
         const auto pattern = value.mid(slash + 1);
         if (pattern.startsWith("**/") && !pattern.mid(3).contains('/')) {
             // A recursive leaf is equivalent to a basename test in this scope.
+            showDotFiles = pattern.startsWith("**/.");
             required.emplaceBack(pattern.mid(3));
             return required.last().isValid();
         }
         directChildren = !pattern.contains('/') && pattern != "**";
-        showDotFiles = pattern.startsWith('.');
+        showDotFiles = pattern.startsWith('.') || pattern.contains("/.");
         pathPattern.emplace(pattern);
         return pathPattern->isValid();
     }
@@ -248,6 +257,16 @@ struct Filter {
 
     bool parse(QString input)
     {
+        // Keep unquoted spaces in explicit paths. Recognise trailing filters
+        // only after the first wildcard, so a directory may contain " - ".
+        if (input.startsWith('/') || input.startsWith("~/")) {
+            static const QRegularExpression suffix(R"(\s+(?=AND\s|NOT\s|-\S|[a-zA-Z]+:))");
+            const auto start = firstPattern(input);
+            const auto split = start < 0 ? -1 : input.indexOf(suffix, start);
+            if (split < 0)
+                return setPath(input.replace("\\ ", " "));
+            input = '"' + input.left(split) + '"' + input.mid(split);
+        }
         static const QRegularExpression natural(
             R"(^([a-z]+) (?:from )?(today|yesterday|(?:this|last) (?:week|month))$)",
             QRegularExpression::CaseInsensitiveOption);
@@ -258,11 +277,11 @@ struct Filter {
                 input = "kind:" + category + " modified:" + match.captured(2).remove(' ');
         }
 
-        static const QRegularExpression token(R"((?:[^\s"]+|"[^"]*")+)");
+        static const QRegularExpression token(R"((?:\\.|[^\s"\\]|"[^"]*"|\\$)+)");
         bool negate = false;
         QString globPath;
         for (auto it = token.globalMatch(input); it.hasNext();) {
-            QString word = it.next().captured().remove('"');
+            QString word = it.next().captured().remove('"').replace("\\ ", " ");
             if (word == "AND" || word.isEmpty())
                 continue;
             if (word == "NOT") {
@@ -363,7 +382,7 @@ struct Filter {
 
     bool accepts(const QString &name, bool isDir, bool indexed) const
     {
-        if ((kind == "folder" && !isDir) || (kind == "file" && isDir))
+        if ((kind == "folder" && !isDir) || ((kind == "file" || kind == "extension") && isDir))
             return false;
         if (!type.extensions.isEmpty()) {
             if (isDir)
@@ -478,6 +497,7 @@ class FileSearch::Worker : public QObject
 
     QList<Entry> cache;
     QString cacheRoot;
+    bool cacheIncludesHidden = false;
     QElapsedTimer age;
     QHash<QString, QDateTime> watched;
     QStringList excluded;
@@ -527,14 +547,15 @@ class FileSearch::Worker : public QObject
         }
     }
 
-    void populate(const QString &root, bool indexed, const std::function<bool()> &cancelled)
+    void populate(const QString &root, bool indexed, bool includeHidden, const std::function<bool()> &cancelled)
     {
-        if (cacheRoot == root && age.isValid() && age.elapsed() < 30000 &&
+        if (cacheRoot == root && cacheIncludesHidden == includeHidden && age.isValid() && age.elapsed() < 30000 &&
             std::all_of(watched.keyBegin(), watched.keyEnd(),
                         [&](const QString &dir) { return QFileInfo(dir).lastModified() == watched.value(dir); }))
             return;
 
         cacheRoot = root;
+        cacheIncludesHidden = includeHidden;
         cache.clear();
         watched.clear();
         age.start();
@@ -544,6 +565,9 @@ class FileSearch::Worker : public QObject
         queue.enqueue(root);
         const int limit = indexed ? 12000 : 50000;
         const int budget = indexed ? 45 : 200;
+        QDirListing::IteratorFlags flags;
+        if (includeHidden)
+            flags |= QDirListing::IteratorFlag::IncludeHidden;
         while (!queue.isEmpty() && cache.size() < limit && age.elapsed() <= budget) {
             if (cancelled()) {
                 age.invalidate();
@@ -554,7 +578,7 @@ class FileSearch::Worker : public QObject
                 continue;
             if (watched.size() < 16)
                 watched.insert(dir, QFileInfo(dir).lastModified());
-            for (const auto &entry : QDirListing(dir)) {
+            for (const auto &entry : QDirListing(dir, flags)) {
                 if (cancelled()) {
                     age.invalidate();
                     return;
@@ -565,7 +589,7 @@ class FileSearch::Worker : public QObject
                     ignored.match(entry.fileName()).hasMatch() || blocked(entry.filePath()))
                     continue;
                 cache.append({entry.filePath(), Glob::fold(entry.fileName()), entry.isDir()});
-                if (entry.isDir())
+                if (entry.isDir() && !entry.fileName().startsWith('.'))
                     queue.enqueue(entry.filePath());
             }
         }
@@ -715,6 +739,13 @@ public:
             if (cancelled())
                 return;
             auto rows = results(scores, app);
+            // Deleted cache entries must not stop pagination before we have
+            // enough valid results to fill the list.
+            if (rows.size() < resultLimit && scores.size() > rows.size()) {
+                scores.clear();
+                for (const auto &row : std::as_const(rows))
+                    scores.insert(row.payload, row.score);
+            }
             if (!sent || !std::equal(rows.cbegin(), rows.cend(), previous.cbegin(), previous.cend(),
                                      [](const auto &a, const auto &b) { return a.id == b.id && a.score == b.score; })) {
                 publish(rows);
@@ -726,10 +757,7 @@ public:
         globTime.start();
         for (const auto &part : alternatives) {
             Filter filter;
-            if (explicitPath) {
-                if (!filter.setPath(part))
-                    continue;
-            } else if (!filter.parse(part))
+            if (!filter.parse(part))
                 continue;
             if (!filter.scope.isEmpty()) {
                 const QFileInfo scope(filter.scope);
@@ -811,7 +839,7 @@ public:
                 if (indexed && !scores.isEmpty())
                     snapshot();
                 const auto root = filter.scope.isEmpty() ? QDir::homePath() : filter.scope;
-                populate(root, indexed, cancelled);
+                populate(root, indexed, filter.showDotFiles, cancelled);
                 for (const auto &entry : std::as_const(cache)) {
                     if (cancelled())
                         return;
