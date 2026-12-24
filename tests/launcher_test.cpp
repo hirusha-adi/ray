@@ -11,6 +11,8 @@
 #include <QFileSystemModel>
 #include <QLineEdit>
 #include <QListView>
+#include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QToolButton>
 #include <QtTest>
@@ -311,8 +313,15 @@ private slots:
         QTRY_COMPARE(QFileInfo(marker).size(), 2);
         panel.summon();
         field->setText("@test");
+        auto *preview = panel.findChild<Preview *>();
+        for (int i = 0; i < 3; ++i) {
+            QTest::keyClick(field, Qt::Key_Space, Qt::ControlModifier);
+            QTest::keyClick(field, Qt::Key_Escape);
+        }
         QTest::keyClick(field, Qt::Key_Space, Qt::ControlModifier);
-        QVERIFY(panel.findChild<Preview *>()->isVisible());
+        QVERIFY(preview->isVisible());
+        QTRY_VERIFY(preview->findChild<QPlainTextEdit *>()->toPlainText().contains("printf x"));
+        QTRY_VERIFY(preview->findChildren<QProcess *>().isEmpty());
         QTest::keyClick(field, Qt::Key_Escape);
         QTest::keyClick(field, Qt::Key_Tab);
         field->setText("Edit shortcut");

@@ -91,8 +91,17 @@ void Preview::reset()
 {
     if (decoder) {
         decoder->disconnect(this);
-        decoder->kill();
-        decoder->deleteLater();
+        // kill() is asynchronous. Reap the helper before deleting its
+        // QProcess so rapid preview changes never wait on the GUI thread.
+        if (decoder->state() == QProcess::NotRunning)
+            decoder->deleteLater();
+        else {
+            connect(decoder, &QProcess::stateChanged, decoder, [task = decoder](QProcess::ProcessState state) {
+                if (state == QProcess::NotRunning)
+                    task->deleteLater();
+            });
+            decoder->kill();
+        }
         decoder = nullptr;
     }
     body->clear();
@@ -162,6 +171,6 @@ void Preview::display(const Result &item)
                   info.absoluteFilePath(), "-an", "-frames:v", "1", "-vf",
                   "scale=1024:576:force_original_aspect_ratio=decrease", "-f", "image2pipe", "-c:v", "png", "pipe:1"});
     } else {
-        p->start(QCoreApplication::applicationFilePath(), {"--render-preview", info.absoluteFilePath()});
+        p->start(QCoreApplication::applicationDirPath() + "/ray", {"--render-preview", info.absoluteFilePath()});
     }
 }
