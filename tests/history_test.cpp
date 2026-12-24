@@ -56,6 +56,27 @@ private slots:
         QCOMPARE(h.items({}, 1).size(), 2);
         QCOMPARE(h.items("opened", 1).size(), 1);
     }
+    void patterns()
+    {
+        History h;
+        QVERIFY(h.append("Test", "Opened", "aDef", {}, 1));
+        QVERIFY(h.append("Crest", "Copied", "2*3", {}, 0));
+        QVERIFY(h.append("Guest", "Launched", {}, {}, 0));
+        QVERIFY(h.append("Dolphin", "Launched", "docs", {}, 1));
+        QCOMPARE(h.items("*est").size(), 3);
+        QCOMPARE(h.items("{t,cr}est").size(), 2);
+        QCOMPARE(h.items("[a-c]def", 1).value(0).title, "Test");
+        QCOMPARE(h.items("C?Pied").value(0).title, "Crest");
+        QCOMPARE(h.items(R"(2\*3)").size(), 1);
+        QVERIFY(h.items("t*ed").isEmpty()); // Never span fields.
+        QVERIFY(h.items("est*").isEmpty());
+        QVERIFY(h.items("{1..99999}").isEmpty());
+        const auto page = h.items("{t,cr}est", 1);
+        QCOMPARE(page.size(), 2);
+        QCOMPARE(page.first().title, "Crest");
+        QCOMPARE(page.last().id, "history-more");
+        QCOMPARE(h.items("t*est", 1).size(), 1);
+    }
     void removal()
     {
         History h;

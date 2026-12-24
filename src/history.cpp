@@ -1,4 +1,5 @@
 #include "history.h"
+#include "glob.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -9,6 +10,7 @@
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QUuid>
+#include <optional>
 #include <unistd.h>
 
 namespace
@@ -107,14 +109,20 @@ QList<Result> History::items(const QString &filter, int limit) const
         return rows;
     QSqlQuery q(db);
     q.setForwardOnly(true);
-    const QString needle = folded(filter.trimmed());
+    const QString text = filter.trimmed();
+    std::optional<Glob> pattern;
+    if (Glob::hasPattern(text) && !pattern.emplace(text).isValid())
+        return rows;
+    const QString needle = pattern ? QString() : folded(text);
     QString sql = "SELECT id,stamp,title,verb,query,icon,mode FROM activity ";
     if (!needle.isEmpty())
         sql += "WHERE instr(searchable,?)>0 ";
     q.prepare(sql + "ORDER BY id DESC LIMIT ?");
     if (!needle.isEmpty())
         q.addBindValue(needle);
-    q.addBindValue(qint64(limit) + 1);
+    // For globs, stream until one more matching row than the page size.
+    // Limiting the SQL rows first would hide older, sparse matches.
+    q.addBindValue(pattern ? -1 : qint64(limit) + 1);
     if (!q.exec()) {
         problem = q.lastError().text();
         return rows;
@@ -122,14 +130,18 @@ QList<Result> History::items(const QString &filter, int limit) const
 
     const QLocale locale;
     while (q.next()) {
+        const QString title = q.value(2).toString();
+        const QString verb = q.value(3).toString();
+        const QString query = q.value(4).toString();
+        if (pattern && !pattern->matches(title) && !pattern->matches(verb) &&
+            (query.isEmpty() || !pattern->matches(query)))
+            continue;
         if (rows.size() == limit) {
             rows.append({"history-more", "Show older activity", {}, "go-down", "History", {}, 90});
             break;
         }
         const auto stamp = QDateTime::fromMSecsSinceEpoch(q.value(1).toLongLong());
-        const QString title = q.value(2).toString();
-        const QString query = q.value(4).toString();
-        QStringList detail{q.value(3).toString()};
+        QStringList detail{verb};
         if (!query.isEmpty() && query != title)
             detail.append(query);
         detail.append(locale.toString(stamp, QLocale::ShortFormat));
