@@ -72,6 +72,28 @@ Drag a file out to copy it. Drag the search icon or footer to reposition the ove
 - For local English definitions run `tools/install-wordnet.sh` once. This optional download verifies and installs [Princeton WordNet 3.1](https://wordnet.princeton.edu/) and its [license](https://wordnet.princeton.edu/license-and-commercial-use) in the user data directory.
 - Notes are new Markdown files in the KDE Documents directory under `Ray/`. Email, telephone and SMS actions hand off to installed handlers. Reminders use desktop notifications. Ray needs to be running for timely alerts and checks overdue reminders when it starts.
 
+## Unix-style patterns
+
+Type a pattern directly into **All**, or press **Ctrl+2** to restrict it to files and folders. Patterns match the whole name, including any extension. Ray ignores case and common accents. Plain text keeps its usual fuzzy search.
+
+| Pattern | Matches |
+| --- | --- |
+| `*est` | Names ending in `est`, including `test` and `crest`. Use `*est.*` for `test.md` |
+| `{t,cr}est` | Exactly `test` or `crest` |
+| `[a-c]def` | `adef`, `bdef` or `cdef` |
+| `[!a-c]def` | One character outside that range, followed by `def` |
+| `photo-??.jpg` | Exactly two characters between the dash and the extension |
+| `part-{01..05}.txt` | Numbered files from `part-01.txt` to `part-05.txt` |
+| `~/Downloads/*.{pdf,epub}` | PDFs and EPUBs directly inside Downloads |
+| `~/Projects/**/src/*.cpp` | C++ files directly inside any matching `src` directory under Projects |
+| `in:Documents *.pdf -*draft*` | PDFs anywhere in Documents with `draft` excluded from their names |
+
+Use `**/` for zero or more directory levels. Relative paths start from home or the selected `in:` folder. To include a dotfile, begin its pattern with a dot, as in `~/Projects/.*`. Broad searches skip hidden directories. Specify the directory explicitly to look inside it.
+
+Group spaces with quotes, as in `name:"* final.pdf"`, or escape a space with a backslash. Type `\*est` to match a literal asterisk. Ray evaluates patterns locally without running a shell.
+
+Patterns also work for apps, actions, reminders, clipboard items and Ray history. In **All**, `2*3` still calculates six, `note *idea*` keeps the asterisks, and `search what?` offers a web search. In **Files**, `2*3` matches names like `2023`.
+
 ## History and privacy
 
 **History** (Ctrl+5) lists selected results and actions with timestamps. Type to filter and press Enter to revisit a search. Ray does not repeat the action automatically. **Clear history** removes all Ray activity, including entries outside the current filter. **Settings → Record Ray history** pauses or resumes recording. Turning it off keeps entries already recorded. **Learn from selections** and **Reset ranking** separately control the hashed usage counts used for suggestions.
