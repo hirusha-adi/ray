@@ -153,6 +153,51 @@ private slots:
         search.reload();
     }
 
+    void kdeFileActions()
+    {
+        const auto actions = [this](const QString &path) {
+            QStringList titles;
+            for (const auto &row : search.context({"file:" + path, "demo", {}, {}, "Files", path}))
+                titles << row.title;
+            return titles;
+        };
+        const auto home = QDir::homePath();
+        const auto text = home + "/notes #1.md";
+        const auto image = home + "/image.png";
+        const auto folderActions = actions(home);
+        if (search.integrated("konsole")) {
+            QVERIFY(folderActions.contains("Open in Konsole"));
+            QVERIFY(actions(text).contains("Open in Konsole"));
+        }
+        if (search.integrated("kate")) {
+            QVERIFY(actions(text).contains("Edit in Kate"));
+            QVERIFY(!actions(text).contains("Open with Kate"));
+            QVERIFY(!actions(image).contains("Edit in Kate"));
+        }
+        if (search.integrated("filelight")) {
+            QVERIFY(folderActions.contains("Analyze with Filelight"));
+            QVERIFY(!actions(text).contains("Analyze with Filelight"));
+        }
+        if (search.integrated("gwenview")) {
+            QVERIFY(folderActions.contains("Browse in Gwenview"));
+            QVERIFY(actions(image).contains("View in Gwenview"));
+            QVERIFY(!actions(image).contains("Open with Gwenview"));
+        }
+        const QStringList keys{"kate", "dolphin", "gwenview", "filelight", "konsole"};
+        for (const auto &key : keys)
+            search.options.setValue(key, false);
+        search.reload();
+        for (const auto &path : {home, text, image}) {
+            const auto titles = actions(path);
+            QVERIFY(titles.contains("Preview"));
+            for (const auto &key : keys)
+                QVERIFY(!titles.join(' ').contains(key, Qt::CaseInsensitive));
+        }
+        for (const auto &key : keys)
+            search.options.remove(key);
+        search.reload();
+    }
+
     void fileWorker()
     {
         const QString path = QDir::home().filePath("two words +.txt");

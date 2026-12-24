@@ -60,6 +60,7 @@ private:
     void assign();
     void saveAlias();
     void reveal(const Result &item);
+    void launchTool(const QString &program, const QStringList &arguments);
     void showPreferences(bool visible);
     QWidget *makeSettings();
     QWidget *makeIntegrations();

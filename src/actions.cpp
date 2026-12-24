@@ -111,21 +111,34 @@ QList<Result> Actions::context(const Result &item)
     };
     add("open", verb(item), item.icon);
     if (item.category == "Files") {
+        const QFileInfo file(item.payload);
+        const auto mime = QMimeDatabase().mimeTypeForFile(item.payload, QMimeDatabase::MatchExtension);
+        const bool text =
+            mime.inherits("text/plain") || mime.inherits("application/json") || mime.inherits("application/xml");
+        const bool image = mime.name().startsWith("image/");
         add("reveal", "Show in Dolphin", "folder-open", "Ctrl+R");
+        if (!file.isDir() && text)
+            add("with:org.kde.kate.desktop", "Edit in Kate", "kate");
+        if (file.isDir() || image)
+            add("with:org.kde.gwenview.desktop", file.isDir() ? "Browse in Gwenview" : "View in Gwenview", "gwenview");
+        add("konsole", "Open in Konsole", "utilities-terminal", file.isDir() ? item.title : file.absolutePath());
+        if (file.isDir())
+            add("with:org.kde.filelight.desktop", "Analyze with Filelight", "filelight", "Show disk usage");
         add("preview", "Preview", "view-preview", "Ctrl+Space");
         add("path", "Copy path", "edit-copy", "Ctrl+Shift+C");
         add("copy", "Copy file", "edit-copy", "Ctrl+C");
         add("note", "Add file to a new note", "document-new");
-        if (QFileInfo(item.payload).isDir()) {
+        if (file.isDir()) {
             add("folder", "Search in this folder", "folder-saved-search");
         } else {
-            const auto mime = QMimeDatabase().mimeTypeForFile(item.payload, QMimeDatabase::MatchExtension);
             static const QStringList imageTypes{"image/jpeg", "image/png", "image/webp", "image/bmp"};
             if (imageTypes.contains(mime.name()))
                 add("cutout", "Remove solid background", "image-x-generic", "Save a new PNG beside the original");
             const auto apps = KApplicationTrader::queryByMimeType(mime.name());
             for (const auto &app : apps.mid(0, 8)) {
-                if (!app->noDisplay() && app->storageId() != "io.github.hirusha_adi.ray.desktop")
+                if (!app->noDisplay() && app->storageId() != "io.github.hirusha_adi.ray.desktop" &&
+                    !(text && app->storageId() == "org.kde.kate.desktop") &&
+                    !(image && app->storageId() == "org.kde.gwenview.desktop"))
                     add("with:" + app->storageId(), "Open with " + app->name(), app->icon());
             }
         }

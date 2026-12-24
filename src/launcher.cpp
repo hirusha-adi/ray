@@ -5,7 +5,7 @@
 #include "scripts.h"
 #include <KApplicationTrader>
 #include <KIO/ApplicationLauncherJob>
-#include <KIO/OpenFileManagerWindowJob>
+#include <KIO/CommandLauncherJob>
 #include <KIO/OpenUrlJob>
 #include <KService>
 #include <KWindowEffects>
@@ -988,8 +988,21 @@ void Launcher::reveal(const Result &item)
         return;
     if (!engine.integrated("dolphin"))
         return notify("Enable Dolphin in Settings → Integrations");
+    if (!QFileInfo::exists(item.payload))
+        return notify("That file is no longer available");
     engine.record(item, "Revealed");
-    KIO::highlightInFileManager({QUrl::fromLocalFile(item.payload)});
+    launchTool("dolphin", {"--select", QUrl::fromLocalFile(item.payload).toString(QUrl::FullyEncoded)});
+}
+
+void Launcher::launchTool(const QString &program, const QStringList &arguments)
+{
+    auto *job = new KIO::CommandLauncherJob(program, arguments, this);
+    job->setDesktopName("org.kde." + program);
+    connect(job, &KJob::result, this, [this](KJob *job) {
+        if (job->error())
+            notify(job->errorString());
+    });
+    job->start();
     hide();
 }
 
@@ -1017,6 +1030,8 @@ void Launcher::execute(Result row)
         return;
     }
     if (row.id.startsWith("context:")) {
+        if (!engine.integrated(Integrations::owner(row.id)))
+            return notify("This integration is disabled");
         const auto action = row.id.mid(8);
         if (action == "script-settings")
             return scriptPreferences(target.title);
@@ -1024,6 +1039,13 @@ void Launcher::execute(Result row)
             return assign();
         if (action == "reveal")
             return reveal(target);
+        if (action == "konsole") {
+            const QFileInfo file(target.payload);
+            if (target.category != "Files" || !file.exists())
+                return notify("That location is no longer available");
+            engine.record(target, "Opened in Konsole");
+            return launchTool("konsole", {"--workdir", file.isDir() ? file.absoluteFilePath() : file.absolutePath()});
+        }
         if (action == "preview") {
             const auto item = target;
             target = {};
@@ -1084,6 +1106,8 @@ void Launcher::execute(Result row)
             return hide();
         }
         if (action.startsWith("with:")) {
+            if (!QFileInfo::exists(target.payload))
+                return notify("That file is no longer available");
             const auto app = KService::serviceByStorageId(action.mid(5));
             if (!app)
                 return notify("Application no longer available");

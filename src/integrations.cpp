@@ -50,5 +50,9 @@ QString Integrations::owner(const QString &id)
         return "media";
     if (id == "context:reveal")
         return "dolphin";
+    if (id == "context:konsole")
+        return "konsole";
+    if (id.startsWith("context:with:org.kde.") && id.endsWith(".desktop"))
+        return id.section('.', -2, -2);
     return {};
 }
