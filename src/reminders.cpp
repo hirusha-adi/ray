@@ -1,4 +1,5 @@
 #include "reminders.h"
+#include "glob.h"
 
 #include <QDateTime>
 #include <QDir>
@@ -10,6 +11,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <algorithm>
+#include <optional>
 
 namespace
 {
@@ -159,13 +161,16 @@ QList<Result> Reminders::match(const QString &input) const
         rows.append({"reminder:invalid", "Set a reminder or timer", hint, "appointment-new", "Actions", query, 75});
     }
     const auto needle = m.hasMatch() ? m.captured(3) : query;
-    if (!m.hasMatch() && needle.size() < 2)
+    std::optional<Glob> pattern;
+    if (!cancel && Glob::hasPattern(needle))
+        pattern.emplace(needle);
+    if (!pattern && !m.hasMatch() && needle.size() < 2)
         return rows;
     for (const auto &e : entries) {
         if (timers && !e.timer)
             continue;
-        const bool exact = e.text.contains(needle, Qt::CaseInsensitive);
-        if (!exact && (cancel || needle.size() < 3 || !fuzzy(e.text, needle)))
+        const bool exact = pattern ? pattern->matches(e.text) : e.text.contains(needle, Qt::CaseInsensitive);
+        if (!exact && (pattern || cancel || needle.size() < 3 || !fuzzy(e.text, needle)))
             continue;
         rows.append({(cancel ? "reminder:cancel:" : "reminder:item:") + e.id, cancel ? "Cancel  ·  " + e.text : e.text,
                      when(e.due), cancel ? "edit-delete" : "appointment-soon", cancel ? "Actions" : "Reminders",

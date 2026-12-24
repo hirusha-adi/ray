@@ -58,6 +58,44 @@ private slots:
         for (const auto &row : std::as_const(rows))
             QCOMPARE(row.category, "Files");
     }
+    void wildcardRouting()
+    {
+        for (const QString name : {"test", "crest", "test.md", "2023"}) {
+            QFile file(QDir::home().filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        search.query("{t,cr}est", Search::All);
+        QTRY_COMPARE(rows.size(), 2);
+        QTest::qWait(250);
+        QCOMPARE(rows.size(), 2);
+        for (const auto &row : std::as_const(rows))
+            QVERIFY(row.title == "test" || row.title == "crest");
+        search.query("2*3", Search::Files);
+        QTRY_COMPARE(rows.value(0).title, "2023");
+        search.query("2*3", Search::All);
+        QTRY_COMPARE(rows.value(0).title, "6");
+        search.query("2*sqrt(9)", Search::All);
+        QTRY_COMPARE(rows.value(0).title, "6");
+        search.query("https://example.org/?a=1", Search::All);
+        QCOMPARE(first(), "web:url");
+        search.query("search test?", Search::All);
+        QVERIFY(first().startsWith("web:"));
+        search.query("note *literal?", Search::All);
+        QCOMPARE(rows.value(0).payload, "*literal?");
+        search.query("Dolph?n", Search::Apps);
+        QCOMPARE(rows.value(0).title, "Dolphin");
+        search.query("/apps {dolph,kate}*", Search::All);
+        QVERIFY(!rows.isEmpty());
+        for (const auto &row : std::as_const(rows))
+            QVERIFY(row.title.startsWith("Dolph") || row.title.startsWith("Kate"));
+        search.query("create n[oa]te", Search::Commands);
+        QCOMPARE(first(), "builtin:note");
+        search.query("unmatched-*-query-xyz", Search::All);
+        QTest::qWait(250);
+        QVERIFY(rows.isEmpty());
+        search.query("Dolphin", Search::All);
+        QCOMPARE(rows.value(0).title, "Dolphin");
+    }
     void fileWorker()
     {
         const QString path = QDir::home().filePath("two words +.txt");
@@ -95,6 +133,9 @@ private slots:
         search.query("/clipboard β", Search::All);
         QTRY_COMPARE(first(), "clip:3");
         search.remember(rows.first());
+        search.query("/clipboard [a-c]*t?xt", Search::All);
+        QTRY_COMPARE(first(), "clip:0");
+        QCOMPARE(rows.size(), 2);
 
         search.query("other", Search::Clipboard);
         search.query("upper abc", Search::All);

@@ -12,6 +12,7 @@ public:
     explicit Answers(QObject *parent = nullptr);
     ~Answers() override;
 
+    static bool isExplicitQuery(const QString &text);
     void search(const QString &text, quint64 generation);
 
 Q_SIGNALS:

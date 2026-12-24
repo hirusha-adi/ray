@@ -187,6 +187,7 @@ void Search::cancel(bool dismiss)
     text.clear();
     filter.clear();
     alias.clear();
+    pattern.reset();
 }
 
 void Search::query(QString input, Mode selected, const QString &desktopId)
@@ -251,6 +252,7 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
         if (option("clipboard"))
             clipboard();
     } else {
+        bool answerOnly = false;
         if (mode == All || mode == Commands || mode == Apps) {
             if (filter.isEmpty())
                 alias = aliases.value(input.section(' ', 0, 0).toLower()).toString();
@@ -261,14 +263,30 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
                 publish();
                 return;
             }
-            const QString scope = mode == Apps ? "app:" : mode == Commands ? "action:" : filter;
-            desktop->search(alias.isEmpty() || alias.startsWith("builtin:") ? input : QString(), serial, scope);
+            // Keep operators in calculations, URL query strings and explicit
+            // answer commands. In a specific tab, always honour its filter.
+            if (Glob::hasPattern(input)) {
+                answerOnly = mode == All && filter.isEmpty() &&
+                             (Answers::isExplicitQuery(input) || !Actions::directUrl(input).isEmpty());
+                if (!answerOnly) {
+                    pattern.emplace(input);
+                    if (mode != Apps && filter.isEmpty())
+                        local.append(Actions::match({}));
+                } else
+                    local.clear();
+            }
+            if (!answerOnly) {
+                const QString scope = mode == Apps ? "app:" : mode == Commands ? "action:" : filter;
+                const bool browse = pattern || (!alias.isEmpty() && !alias.startsWith("builtin:"));
+                desktop->search(browse ? QString() : input, serial, scope);
+            }
         }
-        if ((mode == Files || (mode == All && (filter.isEmpty() || filter == "contact:" || filter == "event:"))) &&
+        if (!answerOnly &&
+            (mode == Files || (mode == All && (filter.isEmpty() || filter == "contact:" || filter == "event:"))) &&
             option("files") && (!input.isEmpty() || mode == Files || !filter.isEmpty())) {
             files->search(filter.isEmpty() ? input : text, serial, desktopId);
         }
-        if (mode == All && filter.isEmpty() && !input.isEmpty()) {
+        if (!pattern && mode == All && filter.isEmpty() && !input.isEmpty()) {
             if (option("answers"))
                 answers->search(input, serial);
             if (option("web")) {
@@ -299,6 +317,10 @@ void Search::publish()
         if (row.id == "builtin:clipboard" && !option("clipboard"))
             return;
         if (row.id.isEmpty() || ids.contains(row.id))
+            return;
+        // The file worker handles individual tokens, paths and metadata.
+        if (pattern && row.category != "Files" && !pattern->matches(row.title) &&
+            !(row.id.startsWith("builtin:") && pattern->matches(row.id.mid(8))))
             return;
         if (row.id == alias)
             row.score = 115;
@@ -364,9 +386,13 @@ void Search::clipboard()
             text.startsWith("/clipboard", Qt::CaseInsensitive) || text.startsWith("kind:clipboard", Qt::CaseInsensitive)
                 ? text.section(' ', 1).trimmed()
                 : text;
+        std::optional<Glob> clipPattern;
+        if (Glob::hasPattern(needle))
+            clipPattern.emplace(needle);
         for (const QString &value : reply.value()) {
             const QString key = QString::number(i++);
-            if (value.isEmpty() || !value.contains(needle, Qt::CaseInsensitive))
+            if (value.isEmpty() ||
+                (clipPattern ? !clipPattern->matches(value) : !value.contains(needle, Qt::CaseInsensitive)))
                 continue;
             local.append({"clip:" + key, value.left(300).simplified(), "Clipboard item " + QString::number(i),
                           "edit-paste", "Clipboard", value, 90});

@@ -25,6 +25,9 @@ private Q_SLOTS:
             QVERIFY(r.activate(r.match("timer 5m").value(0)));
             QCOMPARE(r.match("/reminders").size(), 2);
             QCOMPARE(r.match("kind:reminder oven").size(), 1);
+            QCOMPARE(r.match("/reminders *ov?n").size(), 1);
+            QCOMPARE(r.match("check {oven,stove}").size(), 1);
+            QVERIFY(r.match("cancel reminder *").isEmpty());
             QCOMPARE(r.match("ckovn").size(), 1);
             QVERIFY(r.activate(r.match("ckovn").first()));
             QCOMPARE(r.match("/reminders").size(), 2);

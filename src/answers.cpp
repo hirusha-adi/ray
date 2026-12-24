@@ -225,12 +225,17 @@ QString synonyms(const QString &word)
     return {};
 }
 
-QList<Result> webResults(const QString &text)
+const QRegularExpression &webCommand()
 {
-    // Build links without connecting. Activation belongs to the launcher.
     static const QRegularExpression command(
         R"(^(define|definition of|synonyms for|dictionary|translate|maps?|directions to|wiki|wikipedia|weather|forecast|stocks?|price of|flight|scores?|sports|movies?|showtimes|news|youtube|images|search|google|duckduckgo|amazon|github) (.+)$)",
         insensitive);
+    return command;
+}
+
+QList<Result> webResults(const QString &text)
+{
+    // Build links without connecting. Activation belongs to the launcher.
     static const QRegularExpression suffix(R"(^(.+) (weather|forecast|stocks?|scores?|showtimes|news|flights?)$)",
                                            insensitive);
     static const QRegularExpression standalone(R"(^(weather|forecast|stocks|sports|news|showtimes|flights)$)",
@@ -238,7 +243,7 @@ QList<Result> webResults(const QString &text)
     static const QRegularExpression flight(R"(^[A-Z]{2} ?\d{1,4}$)", insensitive);
     static const QRegularExpression stock(R"(^\$[a-zA-Z]{1,5}$)");
     static const QRegularExpression word(R"(^[a-zA-Z-]{3,48}$)");
-    const auto match = command.match(text);
+    const auto match = webCommand().match(text);
     auto name = match.captured(1).toLower();
     auto subject = match.captured(2);
     if (!match.hasMatch()) {
@@ -558,6 +563,12 @@ void Answers::finish(bool success)
         (label != "Calculator" || numeric.match(value).hasMatch()))
         results.append(answer(value, label, "accessories-calculator"));
     Q_EMIT ready(current, results);
+}
+
+bool Answers::isExplicitQuery(const QString &text)
+{
+    const auto query = text.simplified();
+    return query.startsWith('=') || webCommand().match(query).hasMatch() || !calculate(query).expression.isEmpty();
 }
 
 void Answers::search(const QString &text, quint64 generation)

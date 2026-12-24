@@ -652,7 +652,8 @@ public:
         QHash<QString, double> scores;
         static const QRegularExpression nonFile(R"(^(?:=|https?://|mailto:|[0-9. ]+[+*/^=][0-9. +*/^=-]+$))",
                                                 QRegularExpression::CaseInsensitiveOption);
-        if (input.size() > 512 || input.contains(QChar::Null) || nonFile.match(input).hasMatch()) {
+        if (input.size() > 512 || input.contains(QChar::Null) ||
+            (!Glob::hasPattern(input) && nonFile.match(input).hasMatch())) {
             publish({});
             return;
         }

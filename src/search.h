@@ -1,9 +1,11 @@
 #pragma once
 
+#include "glob.h"
 #include "history.h"
 #include "result.h"
 #include <QSettings>
 #include <QTimer>
+#include <optional>
 
 class DesktopSearch;
 class FileClient;
@@ -53,6 +55,7 @@ private:
     quint64 serial = 0;
     Mode mode = All;
     QString text, filter, alias;
+    std::optional<Glob> pattern;
     QList<Result> local, applications, documents, calculated;
     QVariantMap aliases, usage;
     bool batching = false;
