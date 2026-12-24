@@ -1,12 +1,15 @@
+#include "fileclient.h"
 #include "filesearch.h"
 #include "testdesktop.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <sys/stat.h>
 
 class FileSearchTest : public QObject
 {
@@ -170,6 +173,29 @@ private Q_SLOTS:
         QVERIFY(spy.wait(3000));
         QCOMPARE(spy.last()[1].value<QList<Result>>().size(), 2);
         QVERIFY(QFile::remove(QDir::home().filePath(".local/share/recently-used.xbel")));
+    }
+
+    void unusableRecentDocuments()
+    {
+        const auto path = QDir::home().filePath(".local/share/recently-used.xbel");
+        QVERIFY(::mkfifo(QFile::encodeName(path).constData(), 0600) == 0);
+        const auto cleanup = qScopeGuard([&] { QFile::remove(path); });
+        // Exercise the real helper process. Its watchdog also bounds this test
+        // if a regression causes a blocking read on the pipe.
+        FileClient client;
+        QSignalSpy rows(&client, &FileClient::ready);
+        QSignalSpy errors(&client, &FileClient::error);
+        client.search("report", 1);
+        QVERIFY(rows.wait(3500));
+        QCOMPARE(rows.last()[1].value<QList<Result>>().size(), 2);
+        QVERIFY(QFile::remove(path));
+        const auto url = QUrl::fromLocalFile(QDir::home().filePath("report.pdf")).toEncoded();
+        writeFile(".local/share/recently-used.xbel",
+                  "<xbel version=\"1.0\"><bookmark href=\"" + url + "\" modified=\"2025-01-01T12:00:00Z\"/></xbel>");
+        client.search("", 2);
+        QVERIFY(rows.wait(3500));
+        QCOMPARE(rows.last()[1].value<QList<Result>>().size(), 1);
+        QVERIFY(errors.isEmpty());
     }
 
     void globFilters()

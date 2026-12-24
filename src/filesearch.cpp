@@ -716,8 +716,12 @@ public:
             return;
         }
 
-        const auto xbel = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/recently-used.xbel";
-        const auto modified = QFileInfo(xbel).lastModified();
+        // KRecentDocument opens the shared bookmark file synchronously. A FIFO
+        // or an enormous invalid file must not stall every ordinary name query.
+        const QFileInfo xbel(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) +
+                             "/recently-used.xbel");
+        const bool usable = xbel.isFile() && xbel.isReadable() && xbel.size() > 0 && xbel.size() <= 16 * 1024 * 1024;
+        const auto modified = usable ? xbel.lastModified() : QDateTime{};
         if (modified != recentModified) {
             recentModified = modified;
             recentUrls = modified.isValid() ? KRecentDocument::recentUrls() : QList<QUrl>();
