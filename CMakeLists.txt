@@ -23,6 +23,7 @@ add_library(ray_core STATIC
     src/answers.cpp
     src/actions.cpp
     src/scripts.cpp
+    src/scripteditor.cpp
     src/search.cpp
     src/history.cpp
     src/launcher.cpp

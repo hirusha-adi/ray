@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QFileSystemModel>
 #include <QLineEdit>
 #include <QListView>
 #include <QPushButton>
@@ -126,6 +127,114 @@ private slots:
         panel.summon();
         QTest::qWait(80);
         QVERIFY(panel.isVisible());
+    }
+
+    void scriptShortcuts()
+    {
+        QVERIFY(QDir::home().mkpath("Scripts"));
+        QFile script(QDir::home().filePath("Scripts/test task.sh"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        QVERIFY(script.write("printf x >> \"${BASH_SOURCE%/*}/runs\"\n") > 0);
+        script.close();
+        const auto marker = QDir::home().filePath("Scripts/runs");
+        auto click = [this](const QString &name) {
+            for (auto *button : panel.findChildren<QPushButton *>()) {
+                if (button->isVisible() && (button->objectName() == name || button->text() == name)) {
+                    button->click();
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto inputs = [this](const QString &name) {
+            auto fields = panel.findChildren<QLineEdit *>(name);
+            fields.removeIf([](QLineEdit *edit) { return !edit->isVisible(); });
+            return fields;
+        };
+        auto mappings = [] { return QSettings().value("scripts").toMap(); };
+        panel.preferences();
+        QVERIFY(click("scriptsTab"));
+        QCOMPARE(inputs("scriptKey").size(), 1);
+        QCOMPARE(inputs("scriptPath").size(), 1);
+        auto *name = inputs("scriptKey").first();
+        auto *path = inputs("scriptPath").first();
+        name->setText("test");
+        path->setText("~/Scripts/test task.sh");
+        QVERIFY(click("Save"));
+        QVERIFY(name->isVisible());
+        QVERIFY(mappings().isEmpty());
+        name->setText("@test");
+        path->setText("~/Scripts/missing.sh");
+        QVERIFY(click("Save"));
+        QVERIFY(path->isVisible());
+        QVERIFY(mappings().isEmpty());
+        QVERIFY(click("browseScript"));
+        auto *files = panel.findChild<QListView *>("scriptFiles");
+        QVERIFY(files && files->isVisible());
+        auto *fileModel = qobject_cast<QFileSystemModel *>(files->model());
+        QVERIFY(fileModel);
+        QTRY_VERIFY(fileModel->rowCount(files->rootIndex()) > 0);
+        files->setCurrentIndex(fileModel->index(script.fileName()));
+        QVERIFY(click("Choose"));
+        QCOMPARE(path->text(), script.fileName());
+        QVERIFY(!QFileInfo::exists(marker));
+        path->setText("~/Scripts/test task.sh");
+        snapshot("scripts");
+        QVERIFY(click("addScript"));
+        QCOMPARE(inputs("scriptKey").size(), 2);
+        QCOMPARE(inputs("scriptPath").size(), 2);
+        inputs("scriptKey").last()->setText("@TEST");
+        inputs("scriptPath").last()->setText(path->text());
+        QVERIFY(click("Save"));
+        QVERIFY(name->isVisible());
+        QVERIFY(mappings().isEmpty());
+        QVERIFY(click("Cancel"));
+        panel.preferences();
+        QVERIFY(click("scriptsTab"));
+        QCOMPARE(inputs("scriptKey").size(), 1);
+        QCOMPARE(inputs("scriptPath").size(), 1);
+        inputs("scriptKey").first()->setText("@test");
+        inputs("scriptPath").first()->setText(script.fileName());
+        QVERIFY(click("Save"));
+        QCOMPARE(mappings().value("@test").toString(), script.fileName());
+
+        QTest::keyClicks(field, "@te");
+        QCOMPARE(list->currentIndex().data().toString(), "@test");
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(field->text(), "@test");
+        QVERIFY(panel.isVisible());
+        QVERIFY(!QFileInfo::exists(marker));
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(!panel.isVisible());
+        QTRY_COMPARE(QFileInfo(marker).size(), 1);
+
+        panel.summon();
+        QTest::keyClick(field, Qt::Key_5, Qt::ControlModifier);
+        field->setText("@test");
+        QCOMPARE(list->model()->rowCount(), 1);
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(field->text(), "@test");
+        QVERIFY(panel.isVisible());
+        QCOMPARE(QFileInfo(marker).size(), 1);
+
+        panel.preferences();
+        auto *record = panel.findChild<QCheckBox *>("history");
+        record->setChecked(false);
+        QVERIFY(click("Save"));
+        field->setText("@TEST");
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_COMPARE(QFileInfo(marker).size(), 2);
+        panel.summon();
+        QTest::keyClick(field, Qt::Key_5, Qt::ControlModifier);
+        field->setText("@test");
+        QCOMPARE(list->model()->rowCount(), 1);
+        panel.findChild<QToolButton *>("clearHistory")->click();
+        panel.preferences();
+        record->setChecked(true);
+        QVERIFY(click("scriptsTab"));
+        QVERIFY(click("removeScript"));
+        QVERIFY(click("Save"));
+        QVERIFY(mappings().isEmpty());
     }
 
     void wrapAndHistory()

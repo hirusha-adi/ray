@@ -1,6 +1,8 @@
 #include "launcher.h"
+#include "scripteditor.h"
 #include <LayerShellQt/Window>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
@@ -9,6 +11,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSlider>
 #include <QStandardPaths>
 #include <QWindow>
@@ -18,22 +21,56 @@ using Layer = LayerShellQt::Window;
 QWidget *Launcher::makeSettings()
 {
     auto *pane = new QWidget;
-    auto *layout = new QVBoxLayout(pane);
-    layout->setContentsMargins(16, 12, 16, 12);
-    layout->setSpacing(12);
+    auto *root = new QVBoxLayout(pane);
+    root->setContentsMargins(16, 12, 16, 12);
+    root->setSpacing(12);
     auto *top = new QHBoxLayout;
     auto *title = new QLabel("Ray settings");
     title->setStyleSheet("font-size:22px;font-weight:600;");
     top->addWidget(title);
+    top->addStretch();
+    generalTab = new QPushButton("General");
+    scriptsTab = new QPushButton("Scripts");
+    scriptsTab->setObjectName("scriptsTab");
+    auto *tabs = new QButtonGroup(pane);
+    for (auto *tab : {generalTab, scriptsTab}) {
+        tab->setCheckable(true);
+        tabs->addButton(tab);
+        top->addWidget(tab);
+    }
     top->addStretch();
     auto *done = new QPushButton("Save");
     done->setStyleSheet("background:#96d6ff;color:#162437;font-weight:600;padding:8px 18px;");
     auto *cancel = new QPushButton("Cancel");
     top->addWidget(cancel);
     top->addWidget(done);
-    layout->addLayout(top);
+    root->addLayout(top);
     connect(done, &QPushButton::clicked, this, &Launcher::saveSettings);
     connect(cancel, &QPushButton::clicked, this, [this] { showPreferences(false); });
+    settingsPages = new QStackedWidget;
+    root->addWidget(settingsPages, 1);
+    auto *general = new QWidget;
+    settingsPages->addWidget(general);
+    scriptEditor = new ScriptEditor;
+    settingsPages->addWidget(scriptEditor);
+    connect(generalTab, &QPushButton::clicked, this, [this] {
+        scriptEditor->closePicker();
+        settingsPages->setCurrentIndex(0);
+    });
+    connect(scriptsTab, &QPushButton::clicked, this, [this] {
+        settingsPages->setCurrentWidget(scriptEditor);
+        scriptEditor->focusKey();
+    });
+    new QShortcut(
+        QKeySequence(Qt::Key_Escape), pane,
+        [this] {
+            if (!scriptEditor->closePicker())
+                showPreferences(false);
+        },
+        Qt::WidgetWithChildrenShortcut);
+    auto *layout = new QVBoxLayout(general);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(12);
     auto *appearance = new QHBoxLayout;
     auto *labelTint = new QLabel("Glass tint");
     labelTint->setStyleSheet("font-size:14px;font-weight:600;");
@@ -135,6 +172,14 @@ void Launcher::preferences()
     showPreferences(true);
 }
 
+void Launcher::scriptPreferences(const QString &key)
+{
+    preferences();
+    scriptsTab->setChecked(true);
+    settingsPages->setCurrentWidget(scriptEditor);
+    scriptEditor->focusKey(key);
+}
+
 void Launcher::showPreferences(bool visible)
 {
     pendingEnter.stop();
@@ -144,6 +189,10 @@ void Launcher::showPreferences(bool visible)
     if (!visible)
         mainPane->show();
     if (visible) {
+        generalTab->setChecked(true);
+        settingsPages->setCurrentIndex(0);
+        scriptEditor->load(engine.options.value("scripts").toMap());
+        settings->findChild<QLabel *>("validation")->hide();
         for (auto it = flags.cbegin(); it != flags.cend(); ++it)
             it.value()->setChecked(engine.option(it.key()));
         tint->setValue(engine.options.value("tint", 57).toInt());
@@ -168,6 +217,7 @@ void Launcher::saveSettings()
         if (path.isEmpty())
             continue;
         if (!QDir::isAbsolutePath(path)) {
+            generalTab->click();
             settings->findChild<QLabel *>("validation")->show();
             exclusions->setFocus();
             return;
@@ -175,6 +225,13 @@ void Launcher::saveSettings()
         directories << QDir::cleanPath(path);
     }
     directories.removeDuplicates();
+    QVariantMap mappings;
+    if (!scriptEditor->collect(mappings)) {
+        scriptsTab->setChecked(true);
+        settingsPages->setCurrentWidget(scriptEditor);
+        return;
+    }
+    engine.options.setValue("scripts", mappings);
     if (engine.options.value("exclude").toStringList() != directories)
         engine.forget();
     engine.options.setValue("exclude", directories);
@@ -201,5 +258,7 @@ void Launcher::saveSettings()
     showPreferences(false);
     setMode(Search::All);
     edit({});
-    notify(success ? "Settings saved" : "Could not update the login item");
+    notify(engine.options.status() != QSettings::NoError ? "Could not save Ray settings"
+           : success                                     ? "Settings saved"
+                                                         : "Could not update the login item");
 }

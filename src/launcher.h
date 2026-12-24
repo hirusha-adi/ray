@@ -10,6 +10,9 @@ class QListView;
 class QToolButton;
 class QPlainTextEdit;
 class QCheckBox;
+class QPushButton;
+class QStackedWidget;
+class ScriptEditor;
 class Preview;
 class ResultModel;
 
@@ -59,6 +62,7 @@ private:
     void reveal(const Result &item);
     void showPreferences(bool visible);
     QWidget *makeSettings();
+    void scriptPreferences(const QString &key = {});
     void saveSettings();
     void edit(QString value);
     void updateSize();
@@ -78,6 +82,9 @@ private:
     Preview *preview;
     QSlider *tint;
     QPlainTextEdit *exclusions;
+    QPushButton *generalTab, *scriptsTab;
+    QStackedWidget *settingsPages;
+    ScriptEditor *scriptEditor;
     QHash<QString, QCheckBox *> flags;
     QTimer noticeTimer, pendingEnter, noMatches;
     QString savedInput, chosen;
