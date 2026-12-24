@@ -89,6 +89,23 @@ private slots:
         QVERIFY(list->isVisible());
     }
 
+    void wildcardSearch()
+    {
+        QFile file(QDir::home().filePath("crest"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QTest::keyClick(field, Qt::Key_2, Qt::ControlModifier);
+        QTest::keyClicks(field, "{t,cr}est");
+        QTRY_COMPARE(list->currentIndex().data().toString(), "crest");
+        QTest::keyClick(field, Qt::Key_Tab);
+        QTest::keyClicks(field, "copy p?th");
+        QCOMPARE(list->model()->rowCount(), 1);
+        QCOMPARE(list->currentIndex().data().toString(), "Copy path");
+        QTest::keyClick(field, Qt::Key_Escape);
+        QCOMPARE(field->text(), "{t,cr}est");
+        QTRY_COMPARE(list->currentIndex().data().toString(), "crest");
+    }
+
     void immediateEnter()
     {
         field->setText("10*52");

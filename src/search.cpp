@@ -172,6 +172,11 @@ bool Search::setAlias(const QString &id, const QString &key)
     return true;
 }
 
+bool Search::searchingFiles() const
+{
+    return files->isSearching();
+}
+
 void Search::cancel(bool dismiss)
 {
     ++serial;

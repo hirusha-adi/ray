@@ -33,6 +33,7 @@ public:
     void record(const Result &item, QString verb = {});
     void moreHistory();
     bool viewingHistory() const { return mode == Activity; }
+    bool searchingFiles() const;
     QSettings options;
     quint64 generation() const { return serial; }
 Q_SIGNALS:

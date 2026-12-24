@@ -383,6 +383,11 @@ Launcher::Launcher(QWidget *parent) : QWidget(parent, Qt::Tool | Qt::FramelessWi
     root->addWidget(settings);
     noMatches.setSingleShot(true);
     connect(&noMatches, &QTimer::timeout, this, [this] {
+        // A rare suffix may require several pages of indexed filenames.
+        if (target.id.isEmpty() && engine.searchingFiles()) {
+            noMatches.start(100);
+            return;
+        }
         if (model->rows.isEmpty() && aliasTarget.id.isEmpty())
             empty->setText("No results");
     });
@@ -651,7 +656,12 @@ void Launcher::refresh()
         empty->setText("Use 1–12 letters or numbers. Clear the field to remove the key.");
     } else if (!target.id.isEmpty()) {
         auto actions = contextual;
-        actions.removeIf([this](const Result &r) { return !r.title.contains(field->text(), Qt::CaseInsensitive); });
+        const auto input = field->text();
+        if (Glob::hasPattern(input)) {
+            const Glob pattern(input);
+            actions.removeIf([&](const Result &r) { return !pattern.matches(r.title); });
+        } else
+            actions.removeIf([&](const Result &r) { return !r.title.contains(input, Qt::CaseInsensitive); });
         showRows(actions);
     } else {
         engine.query(field->text(), mode, scopedApp.payload);
@@ -694,7 +704,7 @@ void Launcher::showRows(const QList<Result> &rows)
                                ? "No history yet"
                                : "History is off. Enable it in settings to record new activity.");
         else if (blank && mode == Search::Files)
-            empty->setText("Type a filename or try kind:pdf");
+            empty->setText("Type a filename or try *.{pdf,txt}");
         else {
             empty->setText("Searching…");
             noMatches.start(280);

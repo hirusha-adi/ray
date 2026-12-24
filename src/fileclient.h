@@ -14,6 +14,7 @@ public:
     ~FileClient() override;
     void setExclusions(const QStringList &paths);
     void cancel();
+    bool isSearching() const { return active; }
     void search(const QString &text, quint64 generation, const QString &app = {});
 Q_SIGNALS:
     void ready(quint64 generation, const QList<Result> &rows);
