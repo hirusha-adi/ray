@@ -87,12 +87,15 @@ bool Glob::expand(const QString &pattern, int depth)
 {
     if (depth > maxDepth || alternatives.size() >= maxAlternatives)
         return false;
-    // Expand the innermost valid pair first. Unfinished braces are literals,
-    // which makes partial input safe while a query is being edited.
-    qsizetype open = -1;
+    // Record groups in opening order so an outer choice is expanded first.
+    // Otherwise {a,{1..100}} would count "a" a hundred times.
+    struct Group {
+        qsizetype open, close;
+        QList<qsizetype> commas;
+    };
+    QList<Group> groups;
+    QList<qsizetype> stack;
     bool inClass = false;
-    QStringList options;
-    qsizetype start = 0;
     for (qsizetype i = 0; i < pattern.size(); ++i) {
         const auto c = pattern[i];
         if (c == '\\') {
@@ -106,29 +109,38 @@ bool Glob::expand(const QString &pattern, int depth)
         if (inClass)
             continue;
         if (c == '{') {
-            open = i;
-            start = i + 1;
-            options.clear();
-        } else if (open >= 0 && c == ',') {
-            options.append(pattern.sliced(start, i - start));
-            start = i + 1;
-        } else if (open >= 0 && c == '}') {
-            if (options.isEmpty())
-                options = sequence(QStringView(pattern).sliced(start, i - start));
-            else
-                options.append(pattern.sliced(start, i - start));
-            if (options.isEmpty()) {
-                open = -1;
-                continue;
-            }
-            if (options.size() > maxAlternatives)
-                return false;
-            for (const auto &choice : std::as_const(options)) {
-                if (!expand(pattern.left(open) + choice + pattern.mid(i + 1), depth + 1))
-                    return false;
-            }
-            return true;
+            stack.append(groups.size());
+            groups.append({i, -1, {}});
+        } else if (!stack.isEmpty() && c == ',') {
+            groups[stack.last()].commas.append(i);
+        } else if (!stack.isEmpty() && c == '}') {
+            groups[stack.takeLast()].close = i;
         }
+    }
+    for (const auto &group : std::as_const(groups)) {
+        if (group.close < 0) // Unfinished braces are literal while the query is edited.
+            continue;
+        auto start = group.open + 1;
+        QStringList options;
+        if (group.commas.isEmpty()) {
+            options = sequence(QStringView(pattern).sliced(start, group.close - start));
+            if (options.isEmpty())
+                continue;
+        } else {
+            if (group.commas.size() >= maxAlternatives)
+                return false;
+            for (auto comma : group.commas) {
+                options.append(pattern.sliced(start, comma - start));
+                start = comma + 1;
+            }
+            options.append(pattern.sliced(start, group.close - start));
+        }
+        if (options.size() > maxAlternatives - alternatives.size())
+            return false;
+        for (const auto &choice : std::as_const(options))
+            if (!expand(pattern.left(group.open) + choice + pattern.mid(group.close + 1), depth + 1))
+                return false;
+        return true;
     }
     const auto bytes = pattern.toUtf8();
     alternatives.append({bytes, bytes.split('/')});

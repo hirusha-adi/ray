@@ -36,6 +36,33 @@ private slots:
         QVERIFY(Glob("half{a,b").matches("half{a,b"));
         QVERIFY(Glob("[abc").matches("[abc"));
     }
+    void nestedBraces()
+    {
+        const Glob pictures("{thumbnail,{1..100}}.png");
+        QVERIFY(pictures.matches("thumbnail.png"));
+        QVERIFY(pictures.matches("100.png"));
+        QVERIFY(!pictures.matches("101.png"));
+        QVERIFY(Glob("{thumbnail,{1..63}}.{jpg,png}").matches("63.jpg")); // 128 choices
+        QVERIFY(!Glob("{thumbnail,{1..64}}.{jpg,png}").isValid());
+        auto nested = QString("leaf");
+        for (int i = 0; i < 12; ++i)
+            nested = "{a," + nested + '}';
+        QVERIFY(Glob(nested).matches("leaf"));
+        QVERIFY(!Glob("{a," + nested + '}').isValid());
+    }
+    void literalBraces()
+    {
+        const Glob escaped(R"({a\,b,\{c\},{d,e}})");
+        QVERIFY(escaped.matches("a,b"));
+        QVERIFY(!escaped.matches("a"));
+        QVERIFY(escaped.matches("{c}"));
+        QVERIFY(escaped.matches("e"));
+        QVERIFY(Glob(R"(\{a,b\})").matches("{a,b}"));
+        QVERIFY(Glob("{[,],x}").matches(","));
+        QVERIFY(Glob("{{a,b}}").matches("{a}"));
+        QVERIFY(Glob("half{a,b{c,d}").matches("half{a,bc"));
+        QVERIFY(Glob("extra}{a,b}").matches("extra}b"));
+    }
     void paths()
     {
         QVERIFY(Glob("src/**/*.cpp").matchesPath("src/main.cpp"));
