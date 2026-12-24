@@ -1,0 +1,56 @@
+Source: ray-launcher
+Section: utils
+Priority: optional
+Maintainer: Hirusha Adikari <hirusha-adi@users.noreply.github.com>
+Homepage: https://github.com/hirusha-adi/ray
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Build-Depends:
+ debhelper-compat (= 13),
+ cmake (>= 3.24),
+ ninja-build,
+ extra-cmake-modules,
+ qt6-base-dev (>= 6.8),
+ qt6-pdf-dev,
+ liblayershellqtinterface-dev (>= 6.3),
+ libical-dev,
+ libkf6baloo-dev (>= 6.13),
+ libkf6contacts-dev (>= 6.13),
+ libkf6globalaccel-dev,
+ libkf6i18n-dev,
+ libkf6iconthemes-dev,
+ libkf6kio-dev,
+ libkf6runner-dev,
+ libkf6service-dev,
+ libkf6statusnotifieritem-dev,
+ libkf6windowsystem-dev,
+ dbus-daemon <!nocheck>,
+ libqt6sql6-sqlite <!nocheck>,
+ libqt6svg6 <!nocheck>,
+ qalc <!nocheck>,
+ qt6-qpa-plugins <!nocheck>,
+ shared-mime-info <!nocheck>,
+ tzdata <!nocheck>
+
+Package: ray-launcher
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ bash,
+ hicolor-icon-theme,
+ kglobalacceld,
+ kio6,
+ layer-shell-qt,
+ libqt6sql6-sqlite,
+ libqt6svg6,
+ qalc,
+ qt6-wayland,
+ shared-mime-info,
+ tzdata
+Recommends: baloo6, ffmpeg, qt6-image-formats-plugins
+Suggests: dolphin, filelight, gwenview, kate, konsole, plasma-browser-integration, spectacle, yakuake
+Description: Keyboard launcher and desktop search for KDE Plasma on Wayland
+ Ray opens apps and files, runs desktop actions and scripts, previews
+ documents, calculates expressions and searches KDE data from one
+ keyboard-driven overlay. It runs in the Plasma system tray.

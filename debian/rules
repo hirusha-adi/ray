@@ -1,0 +1,13 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@ --buildsystem=cmake+ninja --builddirectory=build-debian
+
+override_dh_auto_configure:
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+override_dh_auto_test:
+	install -dm700 build-debian/check-home/runtime
+	HOME="$(CURDIR)/build-debian/check-home" \
+	XDG_RUNTIME_DIR="$(CURDIR)/build-debian/check-home/runtime" \
+	LC_ALL=C.UTF-8 ctest --test-dir build-debian --output-on-failure --no-tests=error

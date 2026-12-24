@@ -28,6 +28,7 @@ root=$PWD
 source /etc/os-release
 case " $ID ${ID_LIKE:-} " in
     *" arch "*) family=arch ;;
+    *" debian "*|*" ubuntu "*) family=deb ;;
     *) die "Unsupported build host $ID." ;;
 esac
 export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4}
@@ -58,6 +59,20 @@ case "$family" in
         makepkg "${args[@]}"
         packages=(ray-launcher-*.pkg.tar.zst)
         ;;
+    deb)
+        mkdir -p "$work/$source_dir/debian/source"
+        cp debian/{changelog,control,copyright,rules} "$work/$source_dir/debian/"
+        cp debian/source/format "$work/$source_dir/debian/source/"
+        cd "$work/$source_dir"
+        if (( deps )); then
+            as_root apt-get update
+            as_root apt-get --no-install-recommends build-dep ./
+        fi
+        command -v dpkg-buildpackage >/dev/null || die "Install build-essential and debhelper or run with --deps."
+        [[ $(dpkg-parsechangelog -S Version) == "$version" ]] || die "Debian changelog version differs from CMake."
+        dpkg-buildpackage -b -us -uc -j"$CMAKE_BUILD_PARALLEL_LEVEL"
+        packages=("$work"/ray-launcher_*.deb)
+        ;;
 esac
 (( ${#packages[@]} == 1 )) && [[ -s ${packages[0]} ]] || die "Expected one binary package."
 package=${packages[0]##*/}
@@ -65,5 +80,8 @@ install -m644 "${packages[0]}" "$output/$package"
 (cd "$output" && sha256sum "$package" >"$package.sha256")
 printf '\nBuilt %s\n' "$output/$package"
 if (( install_package )); then
-    as_root pacman -U "$output/$package"
+    case "$family" in
+        arch) as_root pacman -U "$output/$package" ;;
+        deb) as_root apt-get install "$output/$package" ;;
+    esac
 fi
