@@ -49,7 +49,7 @@ Depends:
  shared-mime-info,
  tzdata
 Recommends: baloo6, ffmpeg, qt6-image-formats-plugins
-Suggests: dolphin, filelight, gwenview, kate, konsole, plasma-browser-integration, spectacle, yakuake
+Suggests: dolphin, filelight, gwenview, kate, kde-spectacle, konsole, plasma-browser-integration, yakuake
 Description: Keyboard launcher and desktop search for KDE Plasma on Wayland
  Ray opens apps and files, runs desktop actions and scripts, previews
  documents, calculates expressions and searches KDE data from one
