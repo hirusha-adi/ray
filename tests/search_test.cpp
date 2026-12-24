@@ -37,6 +37,48 @@ private slots:
         search.options.setValue("browser", false);
         search.reload();
     }
+    void webSearchRanking()
+    {
+        const auto hasWebSearch = [this] {
+            return std::any_of(rows.cbegin(), rows.cend(), [](const Result &row) { return row.id == "web:search"; });
+        };
+        QFile file(QDir::home().filePath("Ray Search Fixture"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        search.query("ray search fixture", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QTRY_COMPARE(first(), "file:" + file.fileName());
+
+        const QString dolphin = "app:org.kde.dolphin.desktop";
+        search.query("dolph", Search::All);
+        QCOMPARE(first(), dolphin);
+        QVERIFY(!hasWebSearch());
+        QTRY_VERIFY(hasWebSearch());
+        QCOMPARE(first(), "web:search");
+        QCOMPARE(rows.value(1).id, dolphin);
+
+        search.query("  DoLpHiN  ", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QCOMPARE(first(), dolphin);
+        QVERIFY(search.setAlias(dolphin, "dpf"));
+        search.query("dpf", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QCOMPARE(first(), dolphin);
+        QVERIFY(search.setAlias(dolphin, ""));
+
+        search.query("Screenshot", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QCOMPARE(first(), "builtin:screenshot");
+        search.query("example.org", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QCOMPARE(first(), "web:url");
+        search.query("weather Oslo", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QCOMPARE(rows.value(0).title, "Weather  ·  Oslo");
+        search.query("2+5", Search::All);
+        QTRY_VERIFY(hasWebSearch());
+        QTRY_COMPARE(rows.value(0).title, "7");
+    }
     void scoped()
     {
         search.query("/apps dolphin", Search::All);
@@ -372,8 +414,8 @@ private slots:
         QVERIFY(Actions::directUrl("javascript:test").isEmpty());
         QCOMPARE(Actions::directUrl("example.org").scheme(), "https");
         search.query("c++ & 100%", Search::All);
-        QTRY_VERIFY(std::any_of(rows.begin(), rows.end(), [](const Result &r) { return r.id == "web:search"; }));
-        QCOMPARE(rows.last().payload, "https://duckduckgo.com/?q=c%2B%2B%20%26%20100%25");
+        QTRY_COMPARE(first(), "web:search");
+        QCOMPARE(rows.first().payload, "https://duckduckgo.com/?q=c%2B%2B%20%26%20100%25");
         search.options.setValue("web", false);
         search.query("weather Oslo", Search::All);
         QTest::qWait(250);

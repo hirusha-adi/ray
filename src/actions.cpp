@@ -61,11 +61,13 @@ QList<Result> Actions::match(const QString &text, const QString &aliasId)
         const QString id = "builtin:" + cmd.command;
         const bool alias = id == aliasId;
         const bool typed = cmd.argument && (prefix == cmd.command || alias);
-        const bool exact = cmd.title.compare(text, Qt::CaseInsensitive) == 0 || text == cmd.command;
+        const bool exact =
+            cmd.title.compare(text, Qt::CaseInsensitive) == 0 || cmd.command.compare(text, Qt::CaseInsensitive) == 0;
         if (!typed && !alias && !cmd.title.contains(text, Qt::CaseInsensitive) &&
             !cmd.command.contains(text, Qt::CaseInsensitive))
             continue;
         Result row{id, cmd.title, cmd.hint, cmd.icon, "Actions", {}, alias ? 110. : exact ? 95. : 72.};
+        row.directMatch = exact || typed;
         if (typed && !arg.isEmpty()) {
             row.payload = arg;
             row.score = alias ? 110 : 101;

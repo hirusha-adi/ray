@@ -15,12 +15,12 @@ constexpr auto insensitive = QRegularExpression::CaseInsensitiveOption;
 
 Result answer(const QString &text, const QString &label, const QString &icon, double score = 100)
 {
-    return {"answer:" + label + ":" + text, text, label, icon, "Answers", text, score};
+    return {"answer:" + label + ":" + text, text, label, icon, "Answers", text, score, true};
 }
 
 Result link(const QString &name, const QString &subject, const QString &url, double score = 90)
 {
-    return {"web:" + url, name + "  ·  " + subject, QUrl(url).host(), "internet-web-browser", "Web", url, score};
+    return {"web:" + url, name + "  ·  " + subject, QUrl(url).host(), "internet-web-browser", "Web", url, score, true};
 }
 
 QTimeZone zoneFor(QString name)
@@ -284,6 +284,9 @@ QList<Result> webResults(const QString &text)
         }
         results.append(link("Look up " + subject, "Wiktionary", "https://en.wiktionary.org/wiki/" + encoded,
                             match.hasMatch() ? 90 : 10));
+        // Plain words get dictionary suggestions even without a lookup command.
+        for (auto &row : results)
+            row.directMatch = match.hasMatch();
         return results;
     }
     if (name == "wiki" || name == "wikipedia")

@@ -343,12 +343,8 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
                 const QUrl direct = Actions::directUrl(input);
                 if (!direct.isEmpty())
                     local.append({"web:url", "Open " + direct.host(), direct.toDisplayString(), "internet-web-browser",
-                                  "Web", direct.toString(), 84});
+                                  "Web", direct.toString(), 84, true});
                 fallbackTimer.start(175);
-                QUrl search("https://duckduckgo.com/");
-                search.setQuery("q=" + QUrl::toPercentEncoding(input));
-                local.append({"web:search", "Search the web", input, "internet-web-browser", "Web",
-                              search.toString(QUrl::FullyEncoded), 1});
             }
         }
     }
@@ -410,6 +406,16 @@ void Search::publish()
     for (const auto &row : std::as_const(calculated))
         add(row);
     std::stable_sort(rows.begin(), rows.end(), [](const Result &a, const Result &b) { return a.score > b.score; });
+    if (showFallback && option("web")) {
+        const auto key = Glob::fold(text).simplified();
+        const bool exact = std::any_of(rows.cbegin(), rows.cend(), [&](const Result &row) {
+            return row.directMatch || row.id == alias || Glob::fold(row.title).simplified() == key;
+        });
+        QUrl search("https://duckduckgo.com/");
+        search.setQuery("q=" + QUrl::toPercentEncoding(text));
+        rows.insert(exact ? rows.size() : 0, {"web:search", "Search the web", text, "internet-web-browser", "Web",
+                                              search.toString(QUrl::FullyEncoded), 1});
+    }
     if (suggest)
         rows = rows.mid(0, 5);
     Q_EMIT changed(rows);

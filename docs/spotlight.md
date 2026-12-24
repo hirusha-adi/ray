@@ -22,7 +22,7 @@ The baseline is Apple’s [macOS Tahoe feature list, page 6](https://www.apple.c
 
 ## Responsiveness and boundaries
 
-The GUI ranks cached applications immediately. Worker replies carry query generations so superseded results cannot replace newer ones. The 24 ms file debounce lets a typing burst settle. A reusable file process isolates Baloo and filesystem work and exits after 20 seconds idle. Queries have a three-second watchdog. Browser and desktop runners start after 35 ms. Broad web fallback waits 175 ms to let local results arrive.
+The GUI ranks cached applications immediately. Worker replies carry query generations so superseded results cannot replace newer ones. The 24 ms file debounce lets a typing burst settle. A reusable file process isolates Baloo and filesystem work and exits after 20 seconds idle. Queries have a three-second watchdog. Browser and desktop runners start after 35 ms. In **All**, **Search the web** appears after 175 ms and moves above partial matches. It stays last for exact names, quick keys, recognized commands, direct URLs and calculated answers.
 
 File queries merge at most three OR clauses and display up to 32 results. Ordinary text queries limit Baloo hits per pass to 120. A breadth-first name cache supplements the index with up to 12,000 entries or 45 ms of work. With indexing disabled the fallback uses up to 50,000 entries or 200 ms. Ray honours explicit exclusion paths, including canonical paths through symlinks.
 
