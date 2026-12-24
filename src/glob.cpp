@@ -144,10 +144,13 @@ bool Glob::matchesFolded(const QString &value) const
 {
     if (value.contains(QChar::Null))
         return false;
-    const auto bytes = value.toUtf8();
-    return std::any_of(alternatives.cbegin(), alternatives.cend(), [&](const Alternative &alt) {
-        return fnmatch(alt.pattern.constData(), bytes.constData(), 0) == 0;
-    });
+    return matchesFoldedUtf8(value.toUtf8().constData());
+}
+
+bool Glob::matchesFoldedUtf8(const char *name) const
+{
+    return std::any_of(alternatives.cbegin(), alternatives.cend(),
+                       [&](const Alternative &alt) { return fnmatch(alt.pattern.constData(), name, 0) == 0; });
 }
 
 bool Glob::matchesPath(const QString &relativePath) const

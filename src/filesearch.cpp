@@ -219,20 +219,30 @@ struct Filter {
         if (scope.isEmpty())
             scope = QDir::homePath();
         const auto pattern = value.mid(slash + 1);
+        if (pattern.startsWith("**/") && !pattern.mid(3).contains('/')) {
+            // A recursive leaf is equivalent to a basename test in this scope.
+            required.emplaceBack(pattern.mid(3));
+            return required.last().isValid();
+        }
         directChildren = !pattern.contains('/') && pattern != "**";
         showDotFiles = pattern.startsWith('.');
         pathPattern.emplace(pattern);
         return pathPattern->isValid();
     }
 
-    bool matches(const QString &name, const QString &path) const
+    bool matchesName(const char *name) const
     {
         for (const auto &glob : required)
-            if (!glob.matchesFolded(name))
+            if (!glob.matchesFoldedUtf8(name))
                 return false;
         for (const auto &glob : forbidden)
-            if (glob.matchesFolded(name))
+            if (glob.matchesFoldedUtf8(name))
                 return false;
+        return true;
+    }
+
+    bool matchesPath(const QString &path) const
+    {
         return !pathPattern || pathPattern->matchesPath(path.mid(scope == "/" ? 1 : scope.size() + 1));
     }
 
@@ -439,6 +449,33 @@ class FileSearch::Worker : public QObject
         QString path, name;
         bool directory;
     };
+    // Cache UTF-8 names alongside paths in packed pages. This avoids retaining
+    // hundreds of thousands of QString allocations or querying Baloo anew for
+    // each character of a suffix. Only this short-lived helper owns the cache.
+    struct Page {
+        struct Offset {
+            int name, path;
+        };
+        QByteArray bytes;
+        QList<Offset> positions;
+        int scanned = 0;
+
+        void add(const QString &path)
+        {
+            const auto key = Glob::fold(path.mid(path.lastIndexOf('/') + 1)).toUtf8();
+            const int nameOffset = bytes.size();
+            bytes.append(key).append(char(0));
+            positions.append({nameOffset, int(bytes.size())});
+            bytes.append(path.toUtf8()).append(char(0));
+        }
+    };
+    struct IndexCache {
+        QString root, expression;
+        QList<Page> pages;
+        qsizetype bytes = 0;
+        QElapsedTimer age;
+    } index;
+
     QList<Entry> cache;
     QString cacheRoot;
     QElapsedTimer age;
@@ -479,6 +516,7 @@ class FileSearch::Worker : public QObject
                 skip << canonical;
         }
         if (excluded != skip || globs != settings.excludeFilters()) {
+            index = {};
             excluded = skip;
             globs = settings.excludeFilters();
             QStringList patterns;
@@ -598,6 +636,7 @@ class FileSearch::Worker : public QObject
 public:
     void clear()
     {
+        index = {};
         age.invalidate();
         cache.clear();
         watched.clear();
@@ -701,7 +740,8 @@ public:
             int headerChecks = 0;
             auto consider = [&](const QString &path, const QString &name, bool dir, bool indexed) {
                 if (!filter.accepts(name, dir, indexed) || blocked(path) ||
-                    (!indexed && filter.hasGlobs() && !filter.matches(name, path)))
+                    (!indexed && filter.hasGlobs() &&
+                     (!filter.matchesName(name.toUtf8().constData()) || !filter.matchesPath(path))))
                     return;
                 auto score = filter.words.isEmpty() && filter.hasGlobs() ? 88. : nameScore(name, filter.words);
                 if (!score && !indexed)
@@ -792,33 +832,67 @@ public:
                 const auto expression = filter.indexQuery(false);
                 if (!expression.isEmpty())
                     query.setSearchString(expression);
+                if (index.root != root || index.expression != expression || !index.age.isValid() ||
+                    index.age.hasExpired(20000)) {
+                    index = {};
+                    index.root = root;
+                    index.expression = expression;
+                    index.age.start();
+                }
                 constexpr int pageSize = 65536;
+                constexpr int maxCacheBytes = 64 * 1024 * 1024;
                 query.setLimit(pageSize);
-                for (int offset = 0; !cancelled() && globTime.elapsed() < 1900; offset += pageSize) {
-                    query.setOffset(offset);
-                    int count = 0;
-                    auto hits = query.exec();
-                    while (hits.next()) {
+                for (int pageNumber = 0; !cancelled() && globTime.elapsed() < 1900; ++pageNumber) {
+                    Page transient;
+                    const Page *page = nullptr;
+                    if (pageNumber < index.pages.size()) {
+                        page = &index.pages.at(pageNumber);
+                    } else {
+                        query.setOffset(pageNumber * pageSize);
+                        auto hits = query.exec();
+                        while (hits.next()) {
+                            if (cancelled())
+                                return;
+                            if (transient.scanned % 512 == 0 && globTime.elapsed() >= 1900)
+                                break;
+                            ++transient.scanned;
+                            const auto path = hits.filePath();
+                            if (below(path, root) && !path.contains("/.") && !blocked(path))
+                                transient.add(path);
+                        }
+                        transient.bytes.squeeze();
+                        transient.positions.squeeze();
+                        const auto cost = transient.bytes.capacity() +
+                                          transient.positions.capacity() * qsizetype(sizeof(Page::Offset));
+                        if (pageNumber == index.pages.size() && index.bytes + cost <= maxCacheBytes &&
+                            globTime.elapsed() < 1900) {
+                            index.bytes += cost;
+                            index.pages.append(std::move(transient));
+                            page = &index.pages.constLast();
+                        } else
+                            page = &transient;
+                    }
+                    int checked = 0;
+                    for (auto offsets : page->positions) {
                         if (cancelled())
                             return;
-                        if (++count % 512 == 0 && globTime.elapsed() >= 1900)
+                        if (++checked % 512 == 0 && globTime.elapsed() >= 1900)
                             break;
-                        const auto path = hits.filePath();
-                        if (!below(path, root) || path.contains("/.") || blocked(path))
+                        if (!filter.matchesName(page->bytes.constData() + offsets.name))
                             continue;
-                        const auto name = path.mid(path.lastIndexOf('/') + 1);
-                        const auto key = Glob::fold(name);
-                        if (!filter.matches(key, path) || ignored.match(name).hasMatch())
+                        const auto path = QString::fromUtf8(page->bytes.constData() + offsets.path);
+                        if (!filter.matchesPath(path))
                             continue;
                         const QFileInfo file(path);
-                        if (allowed(file))
-                            consider(path, key, file.isDir(), true);
+                        if (!ignored.match(file.fileName()).hasMatch() && allowed(file))
+                            consider(path, QString::fromUtf8(page->bytes.constData() + offsets.name), file.isDir(),
+                                     true);
                         if (scores.size() >= resultLimit * 2)
                             break;
                     }
                     if (!scores.isEmpty())
                         snapshot();
-                    if (count < pageSize || scores.size() >= resultLimit)
+                    if (page->scanned < pageSize || scores.size() >= resultLimit)
                         break;
                 }
             } else if (indexed && !filter.namesOnly && filter.words.join(' ').size() >= 3 &&

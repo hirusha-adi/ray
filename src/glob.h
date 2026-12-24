@@ -15,6 +15,7 @@ public:
     bool isValid() const { return !alternatives.isEmpty(); }
     bool matches(const QString &value) const;
     bool matchesFolded(const QString &value) const;
+    bool matchesFoldedUtf8(const char *name) const;
     bool matchesPath(const QString &relativePath) const;
 
 private:
