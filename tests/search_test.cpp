@@ -1,5 +1,6 @@
 #include "actions.h"
 #include "search.h"
+#include <KFilePlacesModel>
 #include <KLocalizedString>
 #include <QApplication>
 #include <QDBusConnection>
@@ -195,6 +196,38 @@ private slots:
         }
         for (const auto &key : keys)
             search.options.remove(key);
+        search.reload();
+    }
+
+    void dolphinPlaces()
+    {
+        if (!search.integrated("dolphin"))
+            QSKIP("Dolphin is not installed");
+        const auto folder = QDir::home().filePath("A folder #1");
+        QVERIFY(QDir().mkpath(folder));
+        KFilePlacesModel places;
+        places.addPlace("Ray fixture", QUrl::fromLocalFile(folder));
+        places.addPlace("Ray remote", QUrl("sftp://example.invalid/Ray"));
+        search.query("/places Ray", Search::All);
+        QCOMPARE(first(), "place:" + folder);
+        QCOMPARE(rows.first().title, "Ray fixture");
+        QCOMPARE(rows.size(), 1);
+        search.query("/dolphin *fixture", Search::All);
+        QCOMPARE(first(), "place:" + folder);
+        search.query("places", Search::Commands);
+        QCOMPARE(first(), "builtin:places");
+        search.options.setValue("exclude", QStringList{folder});
+        search.reload();
+        search.query("/places Ray", Search::All);
+        QVERIFY(rows.isEmpty());
+        search.options.remove("exclude");
+        search.options.setValue("dolphin", false);
+        search.reload();
+        search.query("/places", Search::All);
+        QVERIFY(rows.isEmpty());
+        search.query("places", Search::Commands);
+        QVERIFY(first() != "builtin:places");
+        search.options.remove("dolphin");
         search.reload();
     }
 

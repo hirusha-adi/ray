@@ -37,7 +37,7 @@ target_include_directories(ray_core PUBLIC src)
 target_link_libraries(ray_core PUBLIC
     Qt6::Widgets Qt6::DBus Qt6::Concurrent Qt6::Pdf Qt6::Sql
     LayerShellQt::Interface KF6::WindowSystem KF6::IconThemes KF6::I18n KF6::Service KF6::Runner
-    KF6::Baloo KF6::KIOCore KF6::KIOGui
+    KF6::Baloo KF6::KIOCore KF6::KIOGui KF6::KIOFileWidgets
 )
 if(TARGET icalvcard)
     target_link_libraries(ray_core PRIVATE ical icalvcard)

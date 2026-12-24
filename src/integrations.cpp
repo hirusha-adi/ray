@@ -48,10 +48,12 @@ QString Integrations::owner(const QString &id)
         return "clipboard";
     if (id == "builtin:nowplaying" || id == "builtin:playpause" || id == "builtin:next" || id == "builtin:previous")
         return "media";
-    if (id == "context:reveal")
+    if (id == "context:reveal" || id == "builtin:places" || id.startsWith("place:"))
         return "dolphin";
-    if (id == "context:konsole")
+    if (id == "context:konsole" || id == "builtin:profiles")
         return "konsole";
+    if (id == "builtin:sessions")
+        return "kate";
     if (id.startsWith("context:with:org.kde.") && id.endsWith(".desktop"))
         return id.section('.', -2, -2);
     return {};

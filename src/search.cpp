@@ -8,11 +8,13 @@
 #include "reminders.h"
 #include "scripts.h"
 
+#include <KFilePlacesModel>
 #include <QCryptographicHash>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDir>
 #include <QRegularExpression>
 #include <QSet>
 #include <QUrlQuery>
@@ -66,6 +68,10 @@ Search::Search(QObject *parent)
 void Search::reload()
 {
     disabled = Integrations::disabled(options);
+    if (!option("files") || !integrated("dolphin")) {
+        delete places;
+        places = nullptr;
+    }
     desktop->setDisabledIntegrations(disabled);
     const QStringList excluded = options.value("exclude").toStringList();
     desktop->setExclusions(option("files") ? excluded : QStringList{"/"});
@@ -208,7 +214,7 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
     text = input.trimmed();
     if (mode == All) {
         static const QRegularExpression scope(
-            R"(^(?:/|kind:)(apps?|applications?|files?|actions?|clipboard|settings|history|browserhistory|bookmarks?|windows?|tabs?|contacts?|events?|kate|sessions?|konsole|profiles?)(?:\s+|$))",
+            R"(^(?:/|kind:)(apps?|applications?|files?|actions?|clipboard|settings|history|browserhistory|bookmarks?|windows?|tabs?|contacts?|events?|kate|sessions?|konsole|profiles?|dolphin|places?)(?:\s+|$))",
             QRegularExpression::CaseInsensitiveOption);
         auto m = scope.match(text);
         if (m.hasMatch()) {
@@ -229,12 +235,21 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
                 filter = "session:";
             else if (kind == "konsole" || kind.startsWith("profile"))
                 filter = "profile:";
+            else if (kind == "dolphin" || kind.startsWith("place"))
+                filter = "place:";
             else
                 filter = (kind.endsWith('s') && kind != "settings" ? kind.chopped(1) : kind) + ":";
             input = text.mid(m.capturedLength());
         }
     }
     input = input.trimmed();
+    if (filter == "place:") {
+        if (option("files") && integrated("dolphin"))
+            searchPlaces(input);
+        batching = false;
+        publish();
+        return;
+    }
     static const QRegularExpression fileFilter(
         R"(^(?:[~/]|(?:kind|type|ext|extension|date|created|modified|tag|tags|from|to|name|filename|folder|in|author|by|artist|title|contains|keyword|content|album|genre):))",
         QRegularExpression::CaseInsensitiveOption);
@@ -349,7 +364,7 @@ void Search::publish()
     auto add = [&](Result row) {
         if (row.category == "Web" && (!option("web") || (row.score <= 10 && !showFallback)))
             return;
-        if (!integrated(Integrations::owner(row.id)))
+        if (!integrated(Integrations::owner(row.id)) || (row.id == "builtin:places" && !option("files")))
             return;
         if (row.id.isEmpty() || ids.contains(row.id))
             return;
@@ -398,6 +413,49 @@ void Search::publish()
     if (suggest)
         rows = rows.mid(0, 5);
     Q_EMIT changed(rows);
+}
+
+void Search::searchPlaces(const QString &input)
+{
+    // Use the same Places model as Dolphin, only on explicit request. Never
+    // mount a device, resolve network locations or list hidden bookmarks.
+    if (!places)
+        places = new KFilePlacesModel(this);
+    QStringList excluded;
+    for (const auto &root : options.value("exclude").toStringList()) {
+        if (!QDir::isAbsolutePath(root))
+            continue;
+        excluded << QDir::cleanPath(root);
+        const auto real = QFileInfo(root).canonicalFilePath();
+        if (!real.isEmpty() && real != root)
+            excluded << real;
+    }
+    const auto blocked = [&](const QString &path) {
+        return std::any_of(excluded.cbegin(), excluded.cend(), [&](const QString &root) {
+            return root == "/" || path == root || path.startsWith(root + '/');
+        });
+    };
+    std::optional<Glob> glob;
+    if (Glob::hasPattern(input))
+        glob.emplace(input);
+    for (int i = 0; i < places->rowCount(); ++i) {
+        const auto index = places->index(i, 0);
+        if (places->isDevice(index) || places->isHidden(index) || places->isGroupHidden(index))
+            continue;
+        const auto url = places->url(index);
+        if (!url.isLocalFile() || !url.host().isEmpty())
+            continue;
+        const auto name = places->text(index);
+        const auto path = QDir::cleanPath(url.toLocalFile());
+        if (glob ? !glob->matches(name)
+                 : !name.contains(input, Qt::CaseInsensitive) && !path.contains(input, Qt::CaseInsensitive))
+            continue;
+        const QFileInfo info(path);
+        if (!info.isAbsolute() || blocked(path) || !info.isDir() || !info.isReadable() ||
+            blocked(info.canonicalFilePath()))
+            continue;
+        local.append({"place:" + path, name, path, "folder-favorites", "Files", path, 90});
+    }
 }
 
 void Search::clipboard()
@@ -450,6 +508,15 @@ QList<Result> Search::context(const Result &item) const
     auto actions = Actions::context(item);
     actions.removeIf([this](const Result &action) { return !integrated(Integrations::owner(action.id)); });
     if (item.category == "Applications") {
+        QString browse;
+        if (item.payload == "org.kde.dolphin.desktop" && option("files"))
+            browse = "places";
+        else if (item.payload == "org.kde.kate.desktop")
+            browse = "sessions";
+        else if (item.payload == "org.kde.konsole.desktop")
+            browse = "profiles";
+        if (!browse.isEmpty() && integrated(Integrations::owner("builtin:" + browse)))
+            actions.insert(1, Actions::match(browse).first());
         actions.append(desktop->actionsFor(item.payload));
         if (option("files"))
             actions.insert(1, {"context:scope",

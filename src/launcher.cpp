@@ -123,6 +123,8 @@ QString labelFor(const Result &row)
         return "Kate session";
     if (row.id.startsWith("profile:"))
         return "Konsole profile";
+    if (row.id.startsWith("place:"))
+        return "Dolphin";
     if (row.id.startsWith("contact:"))
         return "Contact";
     if (row.id.startsWith("event:"))
@@ -1148,6 +1150,8 @@ void Launcher::execute(Result row)
     } else if (row.category == "Files") {
         if (!QFileInfo::exists(row.payload))
             return notify("That file is no longer available");
+        if (row.id.startsWith("place:") && engine.integrated("dolphin"))
+            return launchTool("dolphin", {QUrl::fromLocalFile(row.payload).toString(QUrl::FullyEncoded)});
         if (!scopedApp.id.isEmpty()) {
             const auto service = KService::serviceByStorageId(scopedApp.payload);
             if (!service)
@@ -1196,6 +1200,10 @@ void Launcher::builtin(const Result &row)
     }
     if (key == "settings")
         return preferences();
+    if (key == "places" || key == "sessions" || key == "profiles") {
+        setMode(Search::All);
+        return edit("/" + key + " ");
+    }
     if (key == "flat" || key == "glass") {
         setFlat(key == "flat");
         return notify("Appearance updated");

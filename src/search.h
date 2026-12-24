@@ -10,6 +10,7 @@
 
 class DesktopSearch;
 class FileClient;
+class KFilePlacesModel;
 class Answers;
 class Reminders;
 
@@ -47,6 +48,7 @@ Q_SIGNALS:
 
 private:
     void clipboard();
+    void searchPlaces(const QString &input);
     void publish();
     History history;
     int historyLimit = 250;
@@ -54,6 +56,7 @@ private:
     bool showFallback = false;
     DesktopSearch *desktop;
     FileClient *files;
+    KFilePlacesModel *places = nullptr;
     Answers *answers;
     Reminders *reminders;
     quint64 serial = 0;
