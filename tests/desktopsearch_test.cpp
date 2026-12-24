@@ -40,7 +40,8 @@ private slots:
         fixture("kate/sessions/Ray%20Demo.katesession", "[General]\n");
         fixture("konsole/Ray.profile", "[General]\nName=Ray Demo\n");
         fixture("contacts/fake.vcf",
-                "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Anita Example\r\nEMAIL:anita@example.invalid\r\nEND:VCARD\r\n");
+                "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Anita Example\r\nEMAIL:anita@example.invalid\r\nEND:VCARD\r\n"
+                "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Blair Example\r\nTEL:5550101\r\nEND:VCARD\r\n");
         fixture("contacts/malformed.vcf", "broken record");
         fixture("korganizer/std.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nSUMMARY:Summer picnic\r\n"
                                       "DTSTART:20300420T143000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
@@ -165,6 +166,11 @@ private slots:
         QTRY_VERIFY(!rows.isEmpty());
         QCOMPARE(rows.first().title, "Anita Example");
         QCOMPARE(rows.first().subtitle, "anita@example.invalid");
+        const auto firstId = rows.first().id;
+        desktop->search("blair", 7, "contact:");
+        QTRY_VERIFY(!rows.isEmpty() && rows.first().title == "Blair Example");
+        QCOMPARE(rows.first().subtitle, "5550101");
+        QVERIFY(rows.first().id != firstId);
         desktop->setDisabledIntegrations({"browser", "contacts"});
         QVERIFY(rows.isEmpty());
         desktop->setDisabledIntegrations({"browser"});

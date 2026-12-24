@@ -24,7 +24,12 @@
 #include <QStandardPaths>
 #include <QtConcurrentRun>
 #include <libical/ical.h>
+#ifdef RAY_USE_KCONTACTS
+#include <KContacts/Addressee>
+#include <KContacts/VCardConverter>
+#else
 #include <libical/vcard.h>
+#endif
 #endif
 
 namespace
@@ -181,6 +186,25 @@ constexpr int maxEntries = 6000;
 
 void contacts(const QByteArray &bytes, const QString &path, QList<Entry> &index)
 {
+    const auto add = [&](qsizetype n, const QString &name, const QStringList &details) {
+        if (!name.isEmpty())
+            index.emplaceBack(Result{"contact:" + path + '#' + QString::number(n), name, details.join(" · "),
+                                     "user-identity", "Other", path});
+    };
+#ifdef RAY_USE_KCONTACTS
+    const auto cards = KContacts::VCardConverter().parseVCards(bytes);
+    for (qsizetype n = 0; n < cards.size() && index.size() < maxEntries; ++n) {
+        const auto &card = cards.at(n);
+        QStringList details;
+        const auto email = card.preferredEmail();
+        if (!email.isEmpty())
+            details << email;
+        const auto phones = card.phoneNumbers();
+        if (!phones.isEmpty() && !phones.first().number().isEmpty())
+            details << phones.first().number();
+        add(n, card.formattedName(), details);
+    }
+#else
     auto root = vcardcomponent_new_from_string(bytes.constData());
     if (!root)
         return;
@@ -196,12 +220,11 @@ void contacts(const QByteArray &bytes, const QString &path, QList<Entry> &index)
                     details << QString::fromUtf8(value);
             }
         }
-        if (!name.isEmpty())
-            index.emplaceBack(Result{"contact:" + path + '#' + QString::number(n), name, details.join(" · "),
-                                     "user-identity", "Other", path});
+        add(n, name, details);
         card = single ? nullptr : vcardcomponent_get_next_component(root, VCARD_VCARD_COMPONENT);
     }
     vcardcomponent_free(root);
+#endif
 }
 
 void calendar(const QByteArray &bytes, const QString &path, QList<Entry> &index)

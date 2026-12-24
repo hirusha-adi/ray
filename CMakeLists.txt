@@ -9,7 +9,7 @@ include(CTest)
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets DBus Concurrent Pdf Sql)
 find_package(LayerShellQt 6.3 REQUIRED)
-find_package(LibIcal 4 CONFIG QUIET)
+find_package(LibIcal CONFIG QUIET)
 foreach(module IN ITEMS Baloo I18n IconThemes KIO GlobalAccel StatusNotifierItem WindowSystem Service Runner)
     find_package(KF6${module} 6.13 REQUIRED)
 endforeach()
@@ -45,6 +45,13 @@ target_link_libraries(ray_core PUBLIC
 if(TARGET icalvcard)
     target_link_libraries(ray_core PRIVATE ical icalvcard)
     target_compile_definitions(ray_core PUBLIC RAY_HAVE_LIBICAL)
+elseif(TARGET ical)
+    # libical 3 supports calendars but needs a separate vCard reader.
+    find_package(KF6Contacts 6.13 QUIET)
+    if(TARGET KF6::Contacts)
+        target_link_libraries(ray_core PRIVATE ical KF6::Contacts)
+        target_compile_definitions(ray_core PUBLIC RAY_HAVE_LIBICAL PRIVATE RAY_USE_KCONTACTS)
+    endif()
 endif()
 target_compile_options(ray_core PRIVATE -Wall -Wextra -Wpedantic)
 
