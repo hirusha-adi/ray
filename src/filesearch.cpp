@@ -492,9 +492,9 @@ class FileSearch::Worker : public QObject
             // the result and only store a second name when folding changes it.
             const auto split = path.lastIndexOf('/') + 1;
             const auto folder = path.left(split);
-            auto [it, inserted] = folders.tryEmplace(folder, 0);
-            if (inserted)
-                it.value() = append(folder);
+            auto it = folders.find(folder);
+            if (it == folders.end())
+                it = folders.insert(folder, append(folder));
             const auto original = path.mid(split);
             const auto folded = Glob::fold(original);
             const int name = append(folded);

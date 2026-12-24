@@ -435,8 +435,14 @@ Launcher::Launcher(QWidget *parent) : QWidget(parent, Qt::Tool | Qt::FramelessWi
         layer->setAnchors(Layer::AnchorNone);
         layer->setExclusiveZone(0);
         layer->setKeyboardInteractivity(Layer::KeyboardInteractivityOnDemand);
+#ifdef RAY_LEGACY_LAYER_SHELL
+        // Plasma 6.3 uses the compositor's screen choice. summon() also
+        // requests activation explicitly after the window becomes visible.
+        layer->setScreenConfiguration(Layer::ScreenFromCompositor);
+#else
         layer->setWantsToBeOnActiveScreen(true);
         layer->setActivateOnShow(true);
+#endif
         layer->setCloseOnDismissed(true);
     }
 }

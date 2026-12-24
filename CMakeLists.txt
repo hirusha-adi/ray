@@ -7,11 +7,11 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 include(CTest)
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Core Gui Widgets DBus Concurrent Pdf Sql)
-find_package(LayerShellQt 6.6 REQUIRED)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets DBus Concurrent Pdf Sql)
+find_package(LayerShellQt 6.3 REQUIRED)
 find_package(LibIcal 4 CONFIG QUIET)
 foreach(module IN ITEMS Baloo I18n IconThemes KIO GlobalAccel StatusNotifierItem WindowSystem Service Runner)
-    find_package(KF6${module} REQUIRED)
+    find_package(KF6${module} 6.13 REQUIRED)
 endforeach()
 
 add_library(ray_core STATIC
@@ -34,6 +34,9 @@ add_library(ray_core STATIC
     src/photoaction.cpp
 )
 target_include_directories(ray_core PUBLIC src)
+if(LayerShellQt_VERSION VERSION_LESS 6.6)
+    target_compile_definitions(ray_core PRIVATE RAY_LEGACY_LAYER_SHELL)
+endif()
 target_link_libraries(ray_core PUBLIC
     Qt6::Widgets Qt6::DBus Qt6::Concurrent Qt6::Pdf Qt6::Sql
     LayerShellQt::Interface KF6::WindowSystem KF6::IconThemes KF6::I18n KF6::Service KF6::Runner
@@ -46,6 +49,7 @@ endif()
 target_compile_options(ray_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(ray src/main.cpp)
+target_compile_definitions(ray PRIVATE RAY_VERSION="${PROJECT_VERSION}")
 qt_add_resources(ray icons PREFIX "/" FILES resources/ray.svg)
 target_link_libraries(ray PRIVATE ray_core KF6::GlobalAccel KF6::StatusNotifierItem)
 

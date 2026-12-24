@@ -106,7 +106,7 @@ int main(int argc, char *argv[])
     app.setOrganizationName("Ray");
     app.setDesktopFileName(service);
     app.setApplicationDisplayName("Ray");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(RAY_VERSION);
     app.setWindowIcon(QIcon(":/resources/ray.svg"));
     app.setQuitOnLastWindowClosed(false);
     KLocalizedString::setApplicationDomain("ray");
