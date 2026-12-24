@@ -1,3 +1,4 @@
+#include "integrations.h"
 #include "launcher.h"
 #include "scripteditor.h"
 #include <LayerShellQt/Window>
@@ -11,6 +12,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QShortcut>
 #include <QSlider>
 #include <QStandardPaths>
@@ -25,15 +27,18 @@ QWidget *Launcher::makeSettings()
     root->setContentsMargins(16, 12, 16, 12);
     root->setSpacing(12);
     auto *top = new QHBoxLayout;
-    auto *title = new QLabel("Ray settings");
+    top->setSpacing(4);
+    auto *title = new QLabel("Settings");
     title->setStyleSheet("font-size:22px;font-weight:600;");
     top->addWidget(title);
     top->addStretch();
     generalTab = new QPushButton("General");
     scriptsTab = new QPushButton("Scripts");
     scriptsTab->setObjectName("scriptsTab");
+    auto *integrationsTab = new QPushButton("Integrations");
+    integrationsTab->setObjectName("integrationsTab");
     auto *tabs = new QButtonGroup(pane);
-    for (auto *tab : {generalTab, scriptsTab}) {
+    for (auto *tab : {generalTab, integrationsTab, scriptsTab}) {
         tab->setCheckable(true);
         tabs->addButton(tab);
         top->addWidget(tab);
@@ -51,6 +56,8 @@ QWidget *Launcher::makeSettings()
     root->addWidget(settingsPages, 1);
     auto *general = new QWidget;
     settingsPages->addWidget(general);
+    auto *integrations = makeIntegrations();
+    settingsPages->addWidget(integrations);
     scriptEditor = new ScriptEditor;
     settingsPages->addWidget(scriptEditor);
     connect(generalTab, &QPushButton::clicked, this, [this] {
@@ -58,8 +65,13 @@ QWidget *Launcher::makeSettings()
         settingsPages->setCurrentIndex(0);
     });
     connect(scriptsTab, &QPushButton::clicked, this, [this] {
+        scriptEditor->closePicker();
         settingsPages->setCurrentWidget(scriptEditor);
         scriptEditor->focusKey();
+    });
+    connect(integrationsTab, &QPushButton::clicked, this, [this, integrations] {
+        scriptEditor->closePicker();
+        settingsPages->setCurrentWidget(integrations);
     });
     new QShortcut(
         QKeySequence(Qt::Key_Escape), pane,
@@ -95,12 +107,10 @@ QWidget *Launcher::makeSettings()
     auto *opts = new QGridLayout;
     opts->setVerticalSpacing(14);
     opts->setHorizontalSpacing(20);
-    const QList<QPair<QString, QString>> items{
-        {"flat", "Flat instead of glass"}, {"autostart", "Start at login"},
-        {"files", "Files and folders"},    {"browser", "Bookmarks, tabs and history"},
-        {"web", "Web search links"},       {"answers", "Instant answers"},
-        {"clipboard", "Clipboard view"},   {"learn", "Learn from selections"},
-        {"history", "Record Ray history"}};
+    const QList<QPair<QString, QString>> items{{"flat", "Flat instead of glass"}, {"autostart", "Start at login"},
+                                               {"files", "Files and folders"},    {"answers", "Instant answers"},
+                                               {"web", "Web search links"},       {"learn", "Learn from selections"},
+                                               {"history", "Record Ray history"}};
     int i = 0;
     for (const auto &[key, label] : items) {
         auto *box = new QCheckBox(label);
@@ -156,6 +166,53 @@ QWidget *Launcher::makeSettings()
     return pane;
 }
 
+QWidget *Launcher::makeIntegrations()
+{
+    auto *pane = new QWidget;
+    auto *layout = new QVBoxLayout(pane);
+    layout->setContentsMargins(0, 4, 0, 0);
+    auto *help =
+        new QLabel("Choose which KDE features appear in Ray. You can still launch apps with their integrations off.");
+    help->setStyleSheet("color:#cbd1dc;font-size:13px;");
+    help->setWordWrap(true);
+    layout->addWidget(help);
+    auto *scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget {background:transparent;}");
+    auto *content = new QWidget;
+    auto *grid = new QGridLayout(content);
+    grid->setContentsMargins(0, 8, 6, 6);
+    grid->setHorizontalSpacing(20);
+    grid->setVerticalSpacing(14);
+    grid->setAlignment(Qt::AlignTop);
+    int index = 0;
+    for (const auto &entry : Integrations::catalog()) {
+        auto *column = new QVBoxLayout;
+        column->setSpacing(3);
+        auto *box = new QCheckBox(entry.name);
+        box->setObjectName(entry.key);
+        box->setIcon(QIcon::fromTheme(entry.icon));
+        box->setIconSize({19, 19});
+        box->setEnabled(entry.installed);
+        box->setAccessibleDescription(entry.detail);
+        auto *detail = new QLabel(entry.installed ? entry.detail : "Not installed");
+        detail->setStyleSheet("color:#bbc3d1;font-size:12px;");
+        detail->setWordWrap(true);
+        detail->setIndent(26);
+        column->addWidget(box);
+        column->addWidget(detail);
+        column->addStretch();
+        grid->addLayout(column, index / 2, index % 2);
+        ++index;
+        flags.insert(entry.key, box);
+    }
+    scroll->setWidget(content);
+    layout->addWidget(scroll);
+    return pane;
+}
+
 namespace
 {
 QString startupFile()
@@ -194,7 +251,7 @@ void Launcher::showPreferences(bool visible)
         scriptEditor->load(engine.options.value("scripts").toMap());
         settings->findChild<QLabel *>("validation")->hide();
         for (auto it = flags.cbegin(); it != flags.cend(); ++it)
-            it.value()->setChecked(engine.option(it.key()));
+            it.value()->setChecked(it.value()->isEnabled() && engine.option(it.key()));
         tint->setValue(engine.options.value("tint", 57).toInt());
         flags["flat"]->setChecked(flat());
         flags["autostart"]->setChecked(QFileInfo::exists(startupFile()));
@@ -236,7 +293,7 @@ void Launcher::saveSettings()
         engine.forget();
     engine.options.setValue("exclude", directories);
     for (auto it = flags.cbegin(); it != flags.cend(); ++it)
-        if (it.key() != "autostart")
+        if (it.key() != "autostart" && it.value()->isEnabled())
             engine.options.setValue(it.key(), it.value()->isChecked());
     engine.options.setValue("tint", tint->value());
     setFlat(flags["flat"]->isChecked());

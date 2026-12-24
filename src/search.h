@@ -3,6 +3,7 @@
 #include "glob.h"
 #include "history.h"
 #include "result.h"
+#include <QSet>
 #include <QSettings>
 #include <QTimer>
 #include <optional>
@@ -28,6 +29,7 @@ public:
     bool activateScript(const Result &row);
     QList<Result> context(const Result &item) const;
     bool option(const QString &key) const { return options.value(key, true).toBool(); }
+    bool integrated(const QString &key) const { return !disabled.contains(key); }
     QString aliasFor(const QString &id) const;
     bool setAlias(const QString &id, const QString &key);
     bool clearHistory();
@@ -60,5 +62,6 @@ private:
     std::optional<Glob> pattern;
     QList<Result> local, applications, documents, calculated;
     QVariantMap aliases, usage;
+    QSet<QString> disabled;
     bool batching = false;
 };

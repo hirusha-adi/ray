@@ -1,5 +1,6 @@
 #include "desktopsearch.h"
 
+#include <KRunner/RunnerManager>
 #include <QApplication>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -31,6 +32,12 @@ private slots:
                 "[Desktop Action Quit]\nName=Quit\nExec=/usr/bin/true\n");
         fixture("applications/ray-hidden.desktop",
                 "[Desktop Entry]\nType=Application\nName=Hidden Ray\nExec=/usr/bin/true\nNoDisplay=true\n");
+        fixture("applications/org.kde.spectacle.desktop",
+                "[Desktop Entry]\nType=Application\nName=Ray Fixture Spectacle\nExec=/usr/bin/true\n"
+                "Actions=CaptureRegion;\n[Desktop Action CaptureRegion]\nName=Capture Fixture "
+                "Region\nExec=/usr/bin/true\n");
+        fixture("kate/sessions/Ray%20Demo.katesession", "[General]\n");
+        fixture("konsole/Ray.profile", "[General]\nName=Ray Demo\n");
         fixture("contacts/fake.vcf",
                 "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Anita Example\r\nEMAIL:anita@example.invalid\r\nEND:VCARD\r\n");
         fixture("contacts/malformed.vcf", "broken record");
@@ -38,7 +45,7 @@ private slots:
                                       "DTSTART:20300420T143000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
         fixture("korganizer/malformed.ics", "BEGIN:VCALENDAR\nINVALID\n");
         desktop = new DesktopSearch(this);
-        desktop->setBrowserEnabled(false);
+        desktop->setDisabledIntegrations({"browser"});
         connect(desktop, &DesktopSearch::ready, this, [this](quint64 id, const QList<Result> &results) {
             generation = id;
             rows = results;
@@ -96,6 +103,52 @@ private slots:
         QVERIFY(rows.isEmpty());
     }
 
+    void integrationSwitches()
+    {
+        const auto actions = desktop->actionsFor("org.kde.spectacle.desktop");
+        QCOMPARE(actions.size(), 1);
+        desktop->setDisabledIntegrations(
+            {"browser", "kwin", "systemsettings", "kate", "konsole", "spectacle", "contacts"});
+        QVERIFY(desktop->actionsFor("org.kde.spectacle.desktop").isEmpty());
+        QSignalSpy errors(desktop, &DesktopSearch::error);
+        desktop->activate(actions.first());
+        QCOMPARE(errors.size(), 1);
+        for (const auto &scope :
+             {"settings:", "window:", "bookmark:", "tab:", "history:", "session:", "profile:", "contact:", "event:"}) {
+            desktop->search("", 23, scope);
+            QVERIFY(rows.isEmpty());
+        }
+        desktop->search("Ray Fixture Spectacle", 24, "app:");
+        QCOMPARE(rows.value(0).id, "app:org.kde.spectacle.desktop");
+        desktop->setDisabledIntegrations({"browser"});
+        QCOMPARE(desktop->actionsFor("org.kde.spectacle.desktop").size(), 1);
+    }
+
+    void savedWorkspaces()
+    {
+        QSet<QString> plugins;
+        for (const auto &meta : KRunner::RunnerManager::runnerMetaDataList())
+            plugins.insert(meta.pluginId());
+        if (!plugins.contains("krunner_katesessions") || !plugins.contains("krunner_konsoleprofiles"))
+            QSKIP("Optional Kate and Konsole runners are not installed");
+        for (const QString scope : {"session:", "profile:"}) {
+            desktop->search("Ray", 25, scope);
+            QTRY_VERIFY(!rows.isEmpty());
+            QVERIFY(rows.first().id.startsWith(scope));
+            QVERIFY(rows.first().title.contains("Ray Demo"));
+            const auto selected = rows.first();
+            desktop->setDisabledIntegrations({"browser", "kate", "konsole"});
+            QVERIFY(rows.isEmpty());
+            QSignalSpy errors(desktop, &DesktopSearch::error);
+            desktop->activate(selected);
+            QCOMPARE(errors.size(), 1);
+            desktop->setDisabledIntegrations({"browser"});
+            desktop->search("", 26, scope);
+            QTRY_VERIFY(std::any_of(rows.cbegin(), rows.cend(),
+                                    [](const Result &row) { return row.title.contains("Ray Demo"); }));
+        }
+    }
+
 #ifdef RAY_HAVE_LIBICAL
     void localContactsAndEvents()
     {
@@ -103,8 +156,11 @@ private slots:
         QTRY_VERIFY(!rows.isEmpty());
         QCOMPARE(rows.first().title, "Anita Example");
         QCOMPARE(rows.first().subtitle, "anita@example.invalid");
+        desktop->setDisabledIntegrations({"browser", "contacts"});
+        QVERIFY(rows.isEmpty());
+        desktop->setDisabledIntegrations({"browser"});
         desktop->search("", 8, "event:");
-        QCOMPARE(rows.size(), 1);
+        QTRY_COMPARE(rows.size(), 1);
         QCOMPARE(rows.first().title, "Summer picnic");
         QVERIFY(rows.first().subtitle.contains("2030-04-20 14:30 UTC"));
         desktop->setExclusions({data + "/contacts"});

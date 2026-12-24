@@ -70,6 +70,41 @@ private slots:
         panel.setFlat(false);
     }
 
+    void integrationPreferences()
+    {
+        auto *browser = panel.findChild<QCheckBox *>("browser");
+        auto *media = panel.findChild<QCheckBox *>("media");
+        auto *tab = panel.findChild<QPushButton *>("integrationsTab");
+        QVERIFY(tab && media && browser);
+        const auto button = [this](const QString &label) -> QPushButton * {
+            for (auto *item : panel.findChildren<QPushButton *>())
+                if (item->text() == label && item->isVisible())
+                    return item;
+            return nullptr;
+        };
+        panel.preferences();
+        tab->click();
+        QVERIFY(!browser->isChecked());
+        QVERIFY(media->isVisible() && media->isChecked());
+        snapshot("integrations");
+        media->click();
+        QVERIFY(button("Cancel"));
+        button("Cancel")->click();
+        panel.preferences();
+        tab->click();
+        QVERIFY(media->isChecked());
+        media->click();
+        QVERIFY(button("Save"));
+        button("Save")->click();
+        QVERIFY(!QSettings().value("media", true).toBool());
+        panel.preferences();
+        tab->click();
+        QVERIFY(!media->isChecked());
+        media->click();
+        button("Save")->click();
+        QVERIFY(QSettings().value("media").toBool());
+    }
+
     void navigation()
     {
         QTest::keyClick(field, Qt::Key_1, Qt::ControlModifier);

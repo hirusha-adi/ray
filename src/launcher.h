@@ -62,6 +62,7 @@ private:
     void reveal(const Result &item);
     void showPreferences(bool visible);
     QWidget *makeSettings();
+    QWidget *makeIntegrations();
     void scriptPreferences(const QString &key = {});
     void saveSettings();
     void edit(QString value);

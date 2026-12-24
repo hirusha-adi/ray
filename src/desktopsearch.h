@@ -3,6 +3,7 @@
 #include "result.h"
 
 #include <QObject>
+#include <QSet>
 #include <memory>
 
 class DesktopSearch : public QObject
@@ -17,7 +18,7 @@ public:
     void dismiss();
     void activate(const Result &result);
     QList<Result> actionsFor(const QString &desktopID) const;
-    void setBrowserEnabled(bool enabled);
+    void setDisabledIntegrations(const QSet<QString> &disabled);
     void setExclusions(const QStringList &absolutePaths);
 
 signals:

@@ -156,17 +156,21 @@ const QMap<QString, QString> providers = {
     {"krunner_systemsettings", "settings:"},  {"windows", "window:"},
     {"krunner_bookmarksrunner", "bookmark:"}, {"browsertabs", "tab:"},
     {"browserhistory", "history:"},           {"org.kde.activities2", "activity:"},
-    {"krunner_katesessions", "session:"},
+    {"krunner_katesessions", "session:"},     {"krunner_konsoleprofiles", "profile:"},
 };
 
-QStringList allowedRunners(bool browser)
+const QMap<QString, QString> scopeIntegrations = {
+    {"bookmark:", "browser"}, {"tab:", "browser"},     {"history:", "browser"},
+    {"window:", "kwin"},      {"activity:", "kwin"},   {"settings:", "systemsettings"},
+    {"session:", "kate"},     {"profile:", "konsole"},
+};
+
+QStringList allowedRunners(const QSet<QString> &disabled)
 {
-    auto ids = providers.keys();
-    ids.removeAll("browserhistory"); // Only the explicit history scope can query it.
-    if (!browser) {
-        ids.removeAll("krunner_bookmarksrunner");
-        ids.removeAll("browsertabs");
-    }
+    QStringList ids;
+    for (auto it = providers.cbegin(); it != providers.cend(); ++it)
+        if (it.value() != "history:" && !disabled.contains(scopeIntegrations.value(it.value())))
+            ids << it.key();
     return ids;
 }
 
@@ -285,7 +289,8 @@ struct DesktopSearch::State {
     QString term, scope, runnerTerm;
     quint64 generation = 0;
     QTimer debounce;
-    bool browser = true;
+    QSet<QString> disabled;
+    QStringList runners = allowedRunners({});
     bool active = false;
     KConfig transient{QString(), KConfig::SimpleConfig};
     const KConfigGroup plugins = KSharedConfig::openConfig("krunnerrc", KConfig::NoGlobals)->group("Plugins");
@@ -304,7 +309,7 @@ struct DesktopSearch::State {
 
 DesktopSearch::DesktopSearch(QObject *parent) : QObject(parent), d(std::make_unique<State>())
 {
-    d->desktop.setAllowedRunners(allowedRunners(d->browser));
+    d->desktop.setAllowedRunners(d->runners);
     d->history.setAllowedRunners({"browserhistory"});
     for (auto *manager : {&d->desktop, &d->history}) {
         manager->setHistoryEnabled(false);
@@ -321,7 +326,7 @@ DesktopSearch::DesktopSearch(QObject *parent) : QObject(parent), d(std::make_uni
     icalerror_set_errors_are_fatal(false);
     connect(&d->watcher, &QFutureWatcherBase::finished, this, [this] {
         d->loading = false;
-        if (d->loadingExclusions == d->exclusions) {
+        if (!d->disabled.contains("contacts") && d->loadingExclusions == d->exclusions) {
             d->records = d->watcher.result();
             d->age.start();
         }
@@ -367,6 +372,8 @@ void DesktopSearch::reloadApps()
         seen.insert(key);
         const QString icon = service->icon().isEmpty() ? QString("application-x-executable") : service->icon();
         if (settingsModule(service)) {
+            if (d->disabled.contains("systemsettings"))
+                continue;
             // Match the runner's ID so its keyword matches can augment this
             // instant, browsable snapshot without duplicating the same panel.
             d->apps.emplaceBack(Result{"settings:krunner_systemsettings_" + service->desktopEntryName(), name,
@@ -377,6 +384,10 @@ void DesktopSearch::reloadApps()
         const QString aliases = service->keywords().join(' ') + ' ' + service->desktopEntryName() + ' ' +
                                 service->untranslatedName() + ' ' + service->untranslatedGenericName();
         d->apps.emplaceBack(Result{"app:" + id, name, description, icon, "Applications", id}, aliases);
+        // Keep the app itself launchable even when its extra actions are off.
+        if ((id.startsWith("org.kde.") && d->disabled.contains(service->desktopEntryName().section('.', -1))) ||
+            (id == "systemsettings.desktop" && d->disabled.contains("systemsettings")))
+            continue;
         const auto actions = service->actions();
         for (const auto &action : actions) {
             if (usable(action))
@@ -398,16 +409,27 @@ QList<Result> DesktopSearch::actionsFor(const QString &desktopID) const
     return rows;
 }
 
-void DesktopSearch::setBrowserEnabled(bool enabled)
+void DesktopSearch::setDisabledIntegrations(const QSet<QString> &disabled)
 {
-    if (d->browser == enabled)
+    if (d->disabled == disabled)
         return;
-    d->browser = enabled;
+    d->disabled = disabled;
+    d->debounce.stop();
+    d->runnerTerm.clear();
+    d->matches.clear();
     d->manager->reset();
     d->manager->matchSessionComplete();
-    d->desktop.setAllowedRunners(allowedRunners(enabled));
-    if (d->active)
-        search(d->term, d->generation, d->scope);
+    d->runners = allowedRunners(disabled);
+    // An empty allowlist can mean unrestricted runners. Also skip launchQuery
+    // altogether when all desktop providers have been switched off.
+    d->desktop.setAllowedRunners(d->runners.isEmpty() ? QStringList{"ray-none"} : d->runners);
+#ifdef RAY_HAVE_LIBICAL
+    if (disabled.contains("contacts")) {
+        d->records.clear();
+        d->age.invalidate();
+    }
+#endif
+    reloadApps();
 }
 
 void DesktopSearch::setExclusions(const QStringList &absolutePaths)
@@ -457,7 +479,12 @@ void DesktopSearch::search(const QString &text, quint64 generation, const QStrin
         if (d->scope == "tab:")
             d->runnerTerm = "/";
     }
-    if (!d->browser && (scope == "history:" || scope == "bookmark:" || scope == "tab:"))
+    // These two runners only respond to their app keyword, even for a
+    // non-empty query. The keyword alone browses all saved entries.
+    if ((scope == "session:" || scope == "profile:") && d->term.size() <= 256)
+        d->runnerTerm = (scope == "session:" ? QString("kate ") : QString("konsole ")) + d->term;
+    d->runnerTerm = d->runnerTerm.trimmed();
+    if (d->disabled.contains(scopeIntegrations.value(scope)) || (manager == &d->desktop && d->runners.isEmpty()))
         d->runnerTerm.clear();
     if (d->runnerTerm != manager->query())
         manager->reset();
@@ -494,8 +521,7 @@ void DesktopSearch::publish()
             if (!match.isValid() || !match.isEnabled() || match.text().isEmpty())
                 continue;
             const auto prefix = providers.value(match.runner()->id());
-            if (prefix.isEmpty() ||
-                (!d->browser && (prefix == "bookmark:" || prefix == "tab:" || prefix == "history:")))
+            if (prefix.isEmpty() || d->disabled.contains(scopeIntegrations.value(prefix)))
                 continue;
             if (!d->scope.isEmpty() && d->scope != prefix && !(d->scope == "action:" && prefix == "settings:"))
                 continue;
@@ -537,7 +563,8 @@ void DesktopSearch::publish()
 
 #ifdef RAY_HAVE_LIBICAL
     const bool browse = d->scope == "contact:" || d->scope == "event:";
-    if (d->term.size() <= 256 && (browse || (d->scope.isEmpty() && d->term.size() >= 2))) {
+    if (!d->disabled.contains("contacts") && d->term.size() <= 256 &&
+        (browse || (d->scope.isEmpty() && d->term.size() >= 2))) {
         if ((!d->age.isValid() || d->age.hasExpired(60000)) && !d->loading) {
             d->loading = true;
             d->loadingExclusions = d->exclusions;

@@ -22,6 +22,7 @@ add_library(ray_core STATIC
     src/desktopsearch.cpp
     src/answers.cpp
     src/actions.cpp
+    src/integrations.cpp
     src/scripts.cpp
     src/scripteditor.cpp
     src/search.cpp

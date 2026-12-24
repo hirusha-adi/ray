@@ -131,6 +131,28 @@ private slots:
         QCOMPARE(rows.size(), 1);
     }
 
+    void integrationSwitches()
+    {
+        search.query("nowplaying", Search::Commands);
+        QCOMPARE(first(), "builtin:nowplaying");
+        search.options.setValue("media", false);
+        search.options.setValue("dolphin", false);
+        search.options.setValue("spectacle", false);
+        search.reload();
+        search.query("nowplaying", Search::Commands);
+        QVERIFY(first() != "builtin:nowplaying");
+        search.query("Spectacle", Search::Apps);
+        QVERIFY(first().startsWith("app:"));
+        const auto actions = search.context(rows.first());
+        for (const auto &action : actions)
+            QVERIFY(!action.id.startsWith("action:org.kde.spectacle.desktop:"));
+        for (const auto &action : search.context({"file:test", "test", {}, {}, "Files", QDir::homePath()}))
+            QVERIFY(action.id != "context:reveal");
+        for (const auto &key : {"media", "dolphin", "spectacle"})
+            search.options.remove(key);
+        search.reload();
+    }
+
     void fileWorker()
     {
         const QString path = QDir::home().filePath("two words +.txt");

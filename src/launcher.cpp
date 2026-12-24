@@ -1,5 +1,6 @@
 #include "launcher.h"
 #include "actions.h"
+#include "integrations.h"
 #include "preview.h"
 #include "scripts.h"
 #include <KApplicationTrader>
@@ -118,6 +119,10 @@ QString labelFor(const Result &row)
         return "Window";
     if (row.id.startsWith("tab:"))
         return "Tab";
+    if (row.id.startsWith("session:"))
+        return "Kate session";
+    if (row.id.startsWith("profile:"))
+        return "Konsole profile";
     if (row.id.startsWith("contact:"))
         return "Contact";
     if (row.id.startsWith("event:"))
@@ -981,6 +986,8 @@ void Launcher::reveal(const Result &item)
 {
     if (item.category != "Files")
         return;
+    if (!engine.integrated("dolphin"))
+        return notify("Enable Dolphin in Settings → Integrations");
     engine.record(item, "Revealed");
     KIO::highlightInFileManager({QUrl::fromLocalFile(item.payload)});
     hide();
@@ -1149,6 +1156,8 @@ void Launcher::execute(Result row)
 
 void Launcher::builtin(const Result &row)
 {
+    if (!engine.integrated(Integrations::owner(row.id)))
+        return notify("This integration is disabled");
     const QString key = row.id.mid(8);
     const QString arg = row.payload;
     if (key == "clipboard")

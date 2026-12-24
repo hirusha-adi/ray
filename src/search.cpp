@@ -4,6 +4,7 @@
 #include "answers.h"
 #include "desktopsearch.h"
 #include "fileclient.h"
+#include "integrations.h"
 #include "reminders.h"
 #include "scripts.h"
 
@@ -64,7 +65,8 @@ Search::Search(QObject *parent)
 
 void Search::reload()
 {
-    desktop->setBrowserEnabled(option("browser"));
+    disabled = Integrations::disabled(options);
+    desktop->setDisabledIntegrations(disabled);
     const QStringList excluded = options.value("exclude").toStringList();
     desktop->setExclusions(option("files") ? excluded : QStringList{"/"});
     files->setExclusions(excluded);
@@ -206,7 +208,7 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
     text = input.trimmed();
     if (mode == All) {
         static const QRegularExpression scope(
-            R"(^(?:/|kind:)(apps?|applications?|files?|actions?|clipboard|settings|history|browserhistory|bookmarks?|windows?|tabs?|contacts?|events?)(?:\s+|$))",
+            R"(^(?:/|kind:)(apps?|applications?|files?|actions?|clipboard|settings|history|browserhistory|bookmarks?|windows?|tabs?|contacts?|events?|kate|sessions?|konsole|profiles?)(?:\s+|$))",
             QRegularExpression::CaseInsensitiveOption);
         auto m = scope.match(text);
         if (m.hasMatch()) {
@@ -223,6 +225,10 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
                 mode = Activity;
             else if (kind == "browserhistory")
                 filter = "history:";
+            else if (kind == "kate" || kind.startsWith("session"))
+                filter = "session:";
+            else if (kind == "konsole" || kind.startsWith("profile"))
+                filter = "profile:";
             else
                 filter = (kind.endsWith('s') && kind != "settings" ? kind.chopped(1) : kind) + ":";
             input = text.mid(m.capturedLength());
@@ -343,7 +349,7 @@ void Search::publish()
     auto add = [&](Result row) {
         if (row.category == "Web" && (!option("web") || (row.score <= 10 && !showFallback)))
             return;
-        if (row.id == "builtin:clipboard" && !option("clipboard"))
+        if (!integrated(Integrations::owner(row.id)))
             return;
         if (row.id.isEmpty() || ids.contains(row.id))
             return;
@@ -442,6 +448,7 @@ void Search::clipboard()
 QList<Result> Search::context(const Result &item) const
 {
     auto actions = Actions::context(item);
+    actions.removeIf([this](const Result &action) { return !integrated(Integrations::owner(action.id)); });
     if (item.category == "Applications") {
         actions.append(desktop->actionsFor(item.payload));
         if (option("files"))
