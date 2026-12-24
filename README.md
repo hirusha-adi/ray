@@ -45,7 +45,7 @@ The shortcut is registered through KDE while Ray runs. If another app owns Meta+
 | Tab or right-click | Show actions for the selected item, including application-specific actions |
 | Ctrl+K | Assign a short key to an app or action. Save an empty key to remove it |
 | Ctrl+Space | Preview the selected item. Space also works on a file selected with the arrows |
-| Ctrl+R | Reveal a file in the file manager |
+| Ctrl+R | Select a file in Dolphin when its integration is enabled |
 | Ctrl+C / Ctrl+Shift+C | Copy a result or its file path when no text is selected |
 | Esc | Leave preview, actions, settings or a tab, then dismiss Ray |
 
@@ -71,6 +71,25 @@ Drag a file out to copy it. Drag the search icon or footer to reposition the ove
 - Calculations use a constrained offline Qalculate process. Currency rates come from the installed data files. Check the date in the result before relying on a conversion.
 - For local English definitions run `tools/install-wordnet.sh` once. This optional download verifies and installs [Princeton WordNet 3.1](https://wordnet.princeton.edu/) and its [license](https://wordnet.princeton.edu/license-and-commercial-use) in the user data directory.
 - Notes are new Markdown files in the KDE Documents directory under `Ray/`. Email, telephone and SMS actions hand off to installed handlers. Reminders use desktop notifications. Ray needs to be running for timely alerts and checks overdue reminders when it starts.
+
+## KDE integrations
+
+Press **Ctrl+,**, open **Integrations**, and choose the features you want. **Save** applies changes immediately. **Cancel** discards them. Installed integrations start enabled, and Ray keeps existing Klipper and browser preferences. Turning off an integration leaves the application available in Apps.
+
+| App | How to use it |
+| --- | --- |
+| Dolphin | Type `/places` to browse visible local Places. Try `/places work` or `/places *projects*`. **Ctrl+R** reveals a selected file. |
+| Kate | Type `/sessions` or `/kate work` to reopen a saved session. Press **Tab** on a text file for **Edit in Kate**. |
+| Konsole | Type `/profiles` or `/konsole dev` to launch a saved profile. **Tab → Open in Konsole** uses the selected folder or a file’s parent folder. |
+| Gwenview and Filelight | Press **Tab** on a folder to browse its images or analyze disk usage. Images also offer **View in Gwenview**. |
+| Spectacle | Type `screenshot` and choose **Copy region to clipboard**. Select the area after Ray hides. Other capture and recording actions come from Spectacle’s desktop entry. |
+| KWin and Yakuake | Type `overview` for KWin Overview, `/windows` to switch windows, or `dropdown` to toggle Yakuake. |
+| System Settings | Search panels directly, for example `/settings display`. |
+| Klipper and Plasma Browser Integration | Use `/clipboard`, `/tabs`, `/bookmarks` or `/browserhistory kde`. Browser features need the Plasma browser extension and its permissions. |
+| Media players | Use `nowplaying`, `playpause`, `next` or `previous` with an MPRIS player. |
+| Contacts and calendars | Use `/contacts` and `/events` for exported files and supported local KDE data. |
+
+Dolphin Places respects folder exclusions and **Files and folders**. It skips devices and remote locations. Session, profile, window and browser results depend on the corresponding KDE search plugins. You can also select Dolphin, Kate or Konsole in Apps and press **Tab** to browse saved entries.
 
 ## Bash shortcuts
 
