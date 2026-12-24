@@ -9,7 +9,7 @@ Ray uses KWin’s live blur through the rounded window region. Open **Settings**
 Tested on Arch with Plasma 6.8.4, KDE Frameworks 6.32 and Qt 6.12.1. Use an up-to-date Arch Plasma installation. Install any missing build and runtime packages.
 
 ```sh
-sudo pacman -S --needed base-devel cmake ninja extra-cmake-modules qt6-base qt6-wayland \
+sudo pacman -S --needed base-devel bash cmake ninja extra-cmake-modules qt6-base qt6-wayland \
     qt6-svg qt6-webengine layer-shell-qt kglobalaccel kglobalacceld kstatusnotifieritem \
     kwindowsystem kservice krunner ki18n kiconthemes kio baloo libqalculate libical ffmpeg
 
@@ -72,6 +72,18 @@ Drag a file out to copy it. Drag the search icon or footer to reposition the ove
 - For local English definitions run `tools/install-wordnet.sh` once. This optional download verifies and installs [Princeton WordNet 3.1](https://wordnet.princeton.edu/) and its [license](https://wordnet.princeton.edu/license-and-commercial-use) in the user data directory.
 - Notes are new Markdown files in the KDE Documents directory under `Ray/`. Email, telephone and SMS actions hand off to installed handlers. Reminders use desktop notifications. Ray needs to be running for timely alerts and checks overdue reminders when it starts.
 
+## Bash shortcuts
+
+1. Press **Meta+Space**, type an unused name such as `@test`, and choose **Set up @test**. You can also press **Ctrl+,** and select **Scripts** in Settings.
+2. Choose **Browse…** or enter a path such as `~/Scripts/test.sh`. Save the mapping. The file must be readable and can have spaces in its name. Bash reads the file directly, so it needs no executable bit.
+3. Type `@test` in **All** or **Actions** and press **Enter** to run it. Type `@` to see all shortcuts. Enter on a partial match completes the name first.
+
+Use **Ctrl+Space** on an exact match to preview the script. Press **Tab** and choose **Edit shortcut** to change the mapping. To remove one, click **×** in **Settings → Scripts** and save. The file stays on disk.
+
+Names are case-insensitive. After `@`, use up to 64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. The search box accepts the shortcut name alone. Ray passes only the configured path to `/usr/bin/bash` and runs it in the file’s directory. Use a script you trust, as it runs with your account’s permissions.
+
+Scripts run in the background without a terminal. Ray discards standard output and standard error, and reports launch failures and nonzero exit codes. Redirect output in the script if you want a log. Ray manages up to 16 running scripts. Quitting Ray can interrupt them. History records the shortcut name when enabled, and revisiting an entry restores the query without executing it.
+
 ## Unix-style patterns
 
 Type a pattern directly into **All**, or press **Ctrl+2** to restrict it to files and folders. Patterns match the whole name, including any extension. Ray ignores case and common accents. Plain text keeps its usual fuzzy search.
@@ -104,7 +116,7 @@ Ray reads Klipper history only when you explicitly enter the Clipboard view or i
 
 | Data | Default location |
 | --- | --- |
-| Settings, quick keys and hashed usage counts | `~/.config/Ray/ray.conf` |
+| Settings, script paths, quick keys and hashed usage counts | `~/.config/Ray/ray.conf` |
 | Activity log, unencrypted and owner-only | `~/.local/share/ray/history.sqlite` |
 | Pending timers and reminders | `~/.local/share/ray/reminders.json` |
 | Optional dictionary | `~/.local/share/ray/wordnet/` |
