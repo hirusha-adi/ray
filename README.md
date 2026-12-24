@@ -10,8 +10,9 @@
 <p align="center">
   <a href="#install"><strong>Install Ray</strong></a> ·
   <a href="#searches-to-try">Try a search</a> ·
-  <a href="#controls">Keyboard shortcuts</a> ·
   <a href="#kde-integrations">KDE integrations</a> ·
+  <a href="#bash-shortcuts">Bash shortcuts</a> ·
+  <a href="#controls">Controls</a> ·
   <a href="#history-and-privacy">Privacy</a>
 </p>
 
@@ -60,27 +61,18 @@ When switching from a local build, disable **Start at login** in the old instanc
 
 Prefer to [build a package](#build-packages) or [run from source](#development)?
 
-## Controls
-
-Ray lives in the Plasma system tray and stays out of the taskbar. Plasma controls whether the tray icon is visible. Open **Settings** with <kbd>Ctrl</kbd> + <kbd>,</kbd> to adjust the glass tint over KWin’s live blur, switch to a flat appearance, choose search sources or exclude folders. You can also switch to flat from the tray menu.
-
-| Keys | What happens |
-| --- | --- |
-| ↑ / ↓ | Select the previous or next result, wrapping at either end |
-| ← / → | Cycle tabs both ways when the search box is empty |
-| Alt+← / Alt+→ | Cycle tabs while editing a query |
-| Ctrl+0 through Ctrl+5 | All, Apps, Files, Actions, Clipboard, History |
-| Enter or double-click | Open the result, launch an app, perform an action or copy an answer |
-| Tab or right-click | Show actions for the selected item, including application-specific actions |
-| Ctrl+K | Assign a short key to an app or action. Save an empty key to remove it |
-| Ctrl+Space | Preview the selected item. Space also works on a file selected with the arrows |
-| Ctrl+R | Select a file in Dolphin when its integration is enabled |
-| Ctrl+C / Ctrl+Shift+C | Copy a result or its file path when no text is selected |
-| Esc | Leave preview, actions, settings or a tab, then dismiss Ray |
-
-Drag a file out to copy it. Drag the search icon or footer to reposition the overlay. The bottom-right handle resizes it. Settings can reset the size.
-
 ## Searches to try
+
+**Your flight is boarding. Where’s that PDF?** Type `~/Downloads/*.{pdf,epub}` to find your boarding pass and a book for the flight. Select a PDF and press <kbd>Ctrl</kbd> + <kbd>Space</kbd> to peek at the first page.
+
+<p align="center">
+  <img src="docs/images/file-search.png" width="620" alt="Ray finds Boarding Pass.pdf, a rail map, a camera manual and two ebooks in Downloads.">
+</p>
+
+In **All**, **Search the web** jumps to the top when Ray finds only partial matches. Ray builds web links locally and opens them in your browser when you choose one. To search files only, press <kbd>Ctrl</kbd> + <kbd>2</kbd> and try a [filename pattern](#unix-style-patterns).
+
+<details>
+<summary><strong>Open the cheat sheet for maths, maps, reminders and more</strong></summary>
 
 | Type | Examples |
 | --- | --- |
@@ -101,9 +93,20 @@ Drag a file out to copy it. Drag the search icon or footer to reposition the ove
 - For local English definitions run `tools/install-wordnet.sh` once. This optional download verifies and installs [Princeton WordNet 3.1](https://wordnet.princeton.edu/) and its [license](https://wordnet.princeton.edu/license-and-commercial-use) in the user data directory.
 - Notes are new Markdown files in the KDE Documents directory under `Ray/`. Email, telephone and SMS actions hand off to installed handlers. Reminders use desktop notifications. Ray needs to be running for timely alerts and checks overdue reminders when it starts.
 
+</details>
+
 ## KDE integrations
 
-Press **Ctrl+,**, open **Integrations**, and choose the features you want. **Save** applies changes immediately. **Cancel** discards them. Installed integrations start enabled, and Ray keeps existing Klipper and browser preferences. Turning off an integration leaves the application available in Apps.
+**Back from Iceland with 1,200 photos?** Find the folder and press <kbd>Tab</kbd>. Pick **Browse in Gwenview** to relive the trip or **Analyze with Filelight** to find out where your disk space went.
+
+<p align="center">
+  <img src="docs/images/folder-actions.png" width="620" alt="Actions for the Iceland folder with Browse in Gwenview selected, alongside Dolphin, Konsole, Filelight and Preview.">
+</p>
+
+Press <kbd>Ctrl</kbd> + <kbd>,</kbd>, open **Integrations** and choose the features you want. **Save** applies changes immediately. **Cancel** discards them. Installed integrations start enabled, and Ray keeps existing Klipper and browser preferences. Turning off an integration leaves the application available in Apps.
+
+<details>
+<summary><strong>See what each KDE app can do in Ray</strong></summary>
 
 | App | How to use it |
 | --- | --- |
@@ -120,17 +123,52 @@ Press **Ctrl+,**, open **Integrations**, and choose the features you want. **Sav
 
 Dolphin Places respects folder exclusions and **Files and folders**. It skips devices and remote locations. Session, profile, window and browser results depend on the corresponding KDE search plugins. You can also select Dolphin, Kate or Konsole in Apps and press **Tab** to browse saved entries.
 
+</details>
+
 ## Bash shortcuts
 
-1. Press **Meta+Space**, type an unused name such as `@test`, and choose **Set up @test**. You can also press **Ctrl+,** and select **Scripts** in Settings.
-2. Choose **Browse…** or enter a path such as `~/Scripts/test.sh`. Save the mapping. The file must be readable and can have spaces in its name. Bash reads the file directly, so it needs no executable bit.
-3. Type `@test` in **All** or **Actions** and press **Enter** to run it. Type `@` to see all shortcuts. Enter on a partial match completes the name first.
+**Those photos deserve a backup.** Already have a script for that? Give it a short name like `@backup`. Type `@` to see all your shortcuts.
 
-Use **Ctrl+Space** on an exact match to preview the script. Press **Tab** and choose **Edit shortcut** to change the mapping. To remove one, click **×** in **Settings → Scripts** and save. The file stays on disk.
+<p align="center">
+  <img src="docs/images/bash-shortcuts.png" width="620" alt="Typing @ lists four example Bash shortcuts and their script paths for backup, deploy, focus and publish.">
+</p>
 
-Names are case-insensitive. After `@`, use up to 64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. The search box accepts the shortcut name alone. Ray passes only the configured path to `/usr/bin/bash` and runs it in the file’s directory. Use a script you trust, as it runs with your account’s permissions.
+1. Press <kbd>Meta</kbd> + <kbd>Space</kbd>, type an unused name such as `@backup` and choose **Set up `@backup`**. You can also open **Settings → Scripts**.
+2. Use **Browse…** to choose a script you trust or enter its path, such as `~/Scripts/backup.sh`, then save. The file must be readable and can have spaces in its name. Bash reads the file directly, so it needs no executable bit.
+3. Type `@backup` in **All** or **Actions**. Press <kbd>Ctrl</kbd> + <kbd>Space</kbd> to preview the script or <kbd>Enter</kbd> to run it with your account’s permissions. On a partial match, Enter completes the name first.
+
+<details>
+<summary>Editing shortcuts, script names and background jobs</summary>
+
+Press **Tab** and choose **Edit shortcut** to change the mapping. To remove one, click **×** in **Settings → Scripts** and save. The file stays on disk.
+
+Names are case-insensitive. After `@`, use up to 64 ASCII letters, digits, dots, underscores or hyphens, starting with a letter or digit. The search box accepts the shortcut name alone. Ray passes only the configured path to `/usr/bin/bash` and runs it in the file’s directory.
 
 Scripts run in the background without a terminal. Ray discards standard output and standard error, and reports launch failures and nonzero exit codes. Redirect output in the script if you want a log. Ray manages up to 16 running scripts. Quitting Ray can interrupt them. History records the shortcut name when enabled, and revisiting an entry restores the query without executing it.
+
+</details>
+
+## Controls
+
+Ray lives in the Plasma system tray and stays out of the taskbar. Plasma controls whether the tray icon is visible. Open **Settings** with <kbd>Ctrl</kbd> + <kbd>,</kbd> to adjust the glass tint over KWin’s live blur, switch to a flat appearance, choose search sources or exclude folders. You can also switch to flat from the tray menu.
+
+| Keys | What happens |
+| --- | --- |
+| Meta+Space | Show or hide Ray |
+| Ctrl+, | Open Settings |
+| ↑ / ↓ | Select the previous or next result, wrapping at either end |
+| ← / → | Cycle tabs both ways when the search box is empty |
+| Alt+← / Alt+→ | Cycle tabs while editing a query |
+| Ctrl+0 through Ctrl+5 | All, Apps, Files, Actions, Clipboard, History |
+| Enter or double-click | Open the result, launch an app, perform an action or copy an answer |
+| Tab or right-click | Show actions for the selected item, including application-specific actions |
+| Ctrl+K | Assign a short key to an app or action. Save an empty key to remove it |
+| Ctrl+Space | Preview the selected item. Space also works on a file selected with the arrows |
+| Ctrl+R | Select a file in Dolphin when its integration is enabled |
+| Ctrl+C / Ctrl+Shift+C | Copy a result or its file path when no text is selected |
+| Esc | Leave preview, actions, settings or a tab, then dismiss Ray |
+
+Drag a file out to copy it. Drag the search icon or footer to reposition the overlay. The bottom-right handle resizes it. Settings can reset the size.
 
 ## Unix-style patterns
 
@@ -156,11 +194,12 @@ Patterns also work for apps, actions, reminders, clipboard items and Ray history
 
 ## History and privacy
 
-**History** (Ctrl+5) lists selected results and actions with timestamps. Type to filter and press Enter to revisit a search. Ray does not repeat the action automatically. **Clear history** removes all Ray activity, including entries outside the current filter. **Settings → Record Ray history** pauses or resumes recording. Turning it off keeps entries already recorded. **Learn from selections** and **Reset ranking** separately control the hashed usage counts used for suggestions.
+**What was that file I opened yesterday?** Press <kbd>Ctrl</kbd> + <kbd>5</kbd> to see selected results and actions with timestamps. Type to filter, then press <kbd>Enter</kbd> to revisit a search. Ray waits for you to choose an action again.
 
-History starts with this version, records actions rather than every keystroke, and is on by default. It can contain filenames, searches and result titles. Clipboard text, text transformations, draft contents, reminder text and browser-history result details are omitted from the log. Existing log entries are independent of later file exclusions. Clear history separately if necessary.
-
-Ray reads Klipper history only when you explicitly enter the Clipboard view or its search scope. Your clipboard and browser history remain managed by their respective apps. Browser history lookup requires the Plasma browser extension and a separate explicit `/browserhistory` search. Web shortcuts build links locally. Opening a web result sends its query to that provider in the browser.
+- **History is on by default.** Ray can record filenames, searches and result titles. It omits clipboard text, text transformations, draft contents, reminder text and browser history details.
+- **You control what stays.** Turn off **Settings → Record Ray history** to pause recording. Pausing or excluding a folder leaves existing entries intact. **Clear history** erases all Ray activity, including entries outside the current filter.
+- **Suggestions have separate controls.** Use **Learn from selections** to control ranking and **Reset ranking** to clear the counts stored under hashed result IDs.
+- **Clipboard and browser history stay with their apps.** Ray reads Klipper history only in the Clipboard tab or its search scope. Browser history requires the Plasma browser extension and an explicit `/browserhistory` search. To hide web links, turn off **Settings → Web search links**.
 
 | Data | Default location |
 | --- | --- |
