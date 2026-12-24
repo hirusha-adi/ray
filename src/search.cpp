@@ -331,9 +331,9 @@ void Search::query(QString input, Mode selected, const QString &desktopId)
                 desktop->search(browse ? QString() : input, serial, scope);
             }
         }
-        if (!answerOnly &&
-            (mode == Files || (mode == All && (filter.isEmpty() || filter == "contact:" || filter == "event:"))) &&
-            option("files") && (!input.isEmpty() || mode == Files || !filter.isEmpty())) {
+        const bool personal = integrated("contacts") && (filter == "contact:" || filter == "event:");
+        if (!answerOnly && (mode == Files || (mode == All && (filter.isEmpty() || personal))) && option("files") &&
+            (!input.isEmpty() || mode == Files || !filter.isEmpty())) {
             files->search(filter.isEmpty() ? input : text, serial, desktopId);
         }
         if (!pattern && mode == All && filter.isEmpty() && !input.isEmpty()) {
@@ -419,8 +419,10 @@ void Search::searchPlaces(const QString &input)
 {
     // Use the same Places model as Dolphin, only on explicit request. Never
     // mount a device, resolve network locations or list hidden bookmarks.
-    if (!places)
+    if (!places) {
         places = new KFilePlacesModel(this);
+        places->setSupportedSchemes({"file"});
+    }
     QStringList excluded;
     for (const auto &root : options.value("exclude").toStringList()) {
         if (!QDir::isAbsolutePath(root))
@@ -451,8 +453,10 @@ void Search::searchPlaces(const QString &input)
                  : !name.contains(input, Qt::CaseInsensitive) && !path.contains(input, Qt::CaseInsensitive))
             continue;
         const QFileInfo info(path);
-        if (!info.isAbsolute() || blocked(path) || !info.isDir() || !info.isReadable() ||
-            blocked(info.canonicalFilePath()))
+        if (!info.isAbsolute() || blocked(path) || !info.isDir() || !info.isReadable())
+            continue;
+        const auto canonical = info.canonicalFilePath();
+        if (canonical.isEmpty() || blocked(canonical))
             continue;
         local.append({"place:" + path, name, path, "folder-favorites", "Files", path, 90});
     }
@@ -515,8 +519,11 @@ QList<Result> Search::context(const Result &item) const
             browse = "sessions";
         else if (item.payload == "org.kde.konsole.desktop")
             browse = "profiles";
-        if (!browse.isEmpty() && integrated(Integrations::owner("builtin:" + browse)))
-            actions.insert(1, Actions::match(browse).first());
+        if (!browse.isEmpty() && integrated(Integrations::owner("builtin:" + browse))) {
+            for (const auto &row : Actions::match(browse))
+                if (row.id == "builtin:" + browse)
+                    actions.insert(1, row);
+        }
         actions.append(desktop->actionsFor(item.payload));
         if (option("files"))
             actions.insert(1, {"context:scope",

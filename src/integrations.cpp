@@ -20,14 +20,16 @@ const QList<Integrations::Entry> &Integrations::catalog()
         {"gwenview", "Gwenview", "gwenview", "Browse a folder of images", installed("gwenview")},
         {"filelight", "Filelight", "filelight", "Analyze folder disk usage", installed("filelight")},
         {"spectacle", "Spectacle", "spectacle", "Screenshot and recording actions", installed("spectacle")},
-        {"kwin", "KWin", "preferences-system-windows", "Windows, activities and Overview"},
+        {"kwin", "KWin", "kwin", "Windows, activities and Overview"},
         {"systemsettings", "System Settings", "systemsettings", "Find individual settings panels",
          installed("systemsettings")},
         {"clipboard", "Klipper", "klipper", "Search clipboard history"},
         {"browser", "Plasma Browser Integration", "internet-web-browser", "Tabs, bookmarks and history"},
-        {"media", "Media players", "media-playback-start", "Now playing and playback controls"},
+        {"media", "Media players", "multimedia-player", "Now playing and playback controls"},
 #ifdef RAY_HAVE_LIBICAL
-        {"contacts", "Contacts and calendars", "view-calendar", "Local KDE contacts and events"},
+        {"contacts", "Contacts and calendars", "office-calendar", "Local KDE contacts and events"},
+#else
+        {"contacts", "Contacts and calendars", "office-calendar", "Contact and calendar file searches"},
 #endif
     };
     return entries;

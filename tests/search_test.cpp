@@ -219,6 +219,26 @@ private slots:
         search.reload();
     }
 
+    void disabledPersonalScopes()
+    {
+        for (const auto &name : {"ProbeContact.vcf", "ProbeEvent.ics"}) {
+            QFile file(QDir::home().filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        search.query("/contacts ProbeContact", Search::All);
+        QTRY_COMPARE(rows.value(0).title, "ProbeContact.vcf");
+        search.options.setValue("contacts", false);
+        search.reload();
+        for (const auto &query : {"/contacts ProbeContact", "/events ProbeEvent"}) {
+            search.query(query, Search::All);
+            QTest::qWait(90);
+            QVERIFY(rows.isEmpty());
+            QVERIFY(!search.searchingFiles());
+        }
+        search.options.remove("contacts");
+        search.reload();
+    }
+
     void dolphinPlaces()
     {
         if (!search.integrated("dolphin"))
