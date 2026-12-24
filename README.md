@@ -1,26 +1,58 @@
 # Ray
 
-A keyboard launcher for **Arch Linux, KDE Plasma 6 and Wayland**. Press **Meta+Space** (Win+Space) to open or hide it. Ray stays in Plasma’s system tray. The search window is a Wayland overlay, so it has no running-app task button.
+A keyboard launcher for **KDE Plasma 6 on Wayland**. Press **Meta+Space** (Win+Space) to open or hide it. Ray stays in Plasma’s system tray. The search window is a Wayland overlay, so it has no running-app task button.
 
 Ray uses KWin’s live blur through the rounded window region. Open **Settings** with **Ctrl+,** to change the neutral glass tint, switch to an opaque flat appearance, choose search sources, exclude folders or start at login. You can also switch to flat from the tray menu.
 
-## Build and run
+## Install
 
-Tested on Arch with Plasma 6.8.4, KDE Frameworks 6.32 and Qt 6.12.1. Use an up-to-date Arch Plasma installation. Install any missing build and runtime packages.
+From the checkout, run these commands as your regular user on Arch Linux, Debian 13 or Ubuntu 26.04 with Plasma. The first command detects the distribution, asks the package manager for missing dependencies, builds Ray, runs the tests and installs the native package.
 
 ```sh
-sudo pacman -S --needed base-devel bash cmake ninja extra-cmake-modules qt6-base qt6-wayland \
-    qt6-svg qt6-webengine layer-shell-qt kglobalaccel kglobalacceld kstatusnotifieritem \
-    kwindowsystem kservice krunner ki18n kiconthemes kio baloo libqalculate libical ffmpeg
-
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
-cmake --build build
-ctest --test-dir build --output-on-failure
-cmake --install build
-"$HOME/.local/bin/ray" --background
+./tools/package --install
+/usr/bin/ray --background
 ```
 
-The desktop entry expects `~/.local/bin` on the Plasma session’s PATH. For an uninstalled run use `./build/ray`. The first instance owns a session D-Bus name. Subsequent commands control that instance. Quit it before launching a newly built version.
+Use an up-to-date Arch system. On Ubuntu, enable the Universe repository. Other Debian derivatives need Qt 6.8+, KDE Frameworks 6.13+ and LayerShellQt 6.3+ in their repositories. Debian 12 and Ubuntu 24.04 ship older desktop stacks.
+
+When switching from a local build, disable **Start at login** in the old instance and quit it with `ray --quit`. A previous `~/.local/bin/ray` can take precedence over `/usr/bin/ray`. Check `command -v ray` and remove the old installation using its CMake install manifest. You can re-enable **Start at login** in the new instance. Your settings, history and scripts carry over.
+
+## Build packages
+
+| Command | Result |
+| --- | --- |
+| `./tools/package` | Build and test using the dependencies already installed. |
+| `./tools/package --deps` | Install missing build dependencies, then build and test. |
+| `./tools/package --container arch` | Build an Arch `.pkg.tar.zst` in Docker. |
+| `./tools/package --container debian` | Build a Debian 13 `.deb` in Docker. |
+| `./tools/package --container ubuntu` | Build an Ubuntu 26.04 `.deb` in Docker. |
+
+The package and its SHA-256 checksum go in `dist/<distribution>[-<version>]/`. Container builds require Docker with Buildx and leave host packages alone. Each build uses a snapshot of the current working tree, including local source edits. Set `CMAKE_BUILD_PARALLEL_LEVEL` to change the default of four build jobs.
+
+To install an existing package, choose the directory matching your distribution and architecture. The Debian and Ubuntu packages use different library versions even when their filenames match. From that directory, verify the checksum and install the matching file. Adjust the version and architecture in these examples as needed.
+
+```sh
+# Arch Linux
+sha256sum -c ray-launcher-0.1.0-1-x86_64.pkg.tar.zst.sha256 &&
+    sudo pacman -U ./ray-launcher-0.1.0-1-x86_64.pkg.tar.zst
+
+# Debian or Ubuntu
+sha256sum -c ray-launcher_0.1.0_amd64.deb.sha256 &&
+    sudo apt install ./ray-launcher_0.1.0_amd64.deb
+```
+
+## Development
+
+With the build dependencies installed, you can also build and run directly.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+./build/ray --background
+```
+
+For an optional per-user install, run `cmake --install build` and include `~/.local/bin` on the Plasma session’s PATH. The first instance owns a session D-Bus name. Subsequent commands control that instance. Quit it before launching a newly built version.
 
 ```sh
 ray --show
@@ -141,7 +173,7 @@ Ray reads Klipper history only when you explicitly enter the Clipboard view or i
 | Optional dictionary | `~/.local/share/ray/wordnet/` |
 | Optional login entry | `~/.config/autostart/io.github.hirusha_adi.ray.desktop` |
 
-XDG directory overrides apply. To remove Ray, disable **Start at login**, clear History if desired, quit Ray, and remove the three paths listed in `build/install_manifest.txt`. User data is retained.
+XDG directory overrides apply. To remove Ray, disable **Start at login**, clear History if desired and quit Ray. Use `sudo pacman -R ray-launcher` on Arch or `sudo apt remove ray-launcher` on Debian and Ubuntu. For a per-user CMake install, remove the files listed in that build’s `build/install_manifest.txt`. User data is retained.
 
 See [Spotlight feature coverage](docs/spotlight.md) for the research, platform differences and search limits.
 
