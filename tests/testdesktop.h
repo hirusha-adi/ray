@@ -10,7 +10,16 @@ namespace TestDesktop
 // icons and the session's Wayland socket available for native launcher tests.
 inline bool isolate(const QTemporaryDir &home)
 {
-    return home.isValid() && qputenv("HOME", home.path().toUtf8()) &&
+    // KService needs a menu to discover even the test applications on build
+    // hosts without plasma-workspace. Select our own menu on every platform.
+    const QDir menus(home.filePath(".config/menus"));
+    if (!home.isValid() || !menus.mkpath("."))
+        return false;
+    QFile menu(menus.filePath("ray-test-applications.menu"));
+    const QByteArray data = "<Menu><Name>Applications</Name><DefaultAppDirs/><Include><All/></Include></Menu>";
+    if (!menu.open(QIODevice::WriteOnly) || menu.write(data) != data.size())
+        return false;
+    return qputenv("XDG_MENU_PREFIX", "ray-test-") && qputenv("HOME", home.path().toUtf8()) &&
            qputenv("XDG_CONFIG_HOME", home.filePath(".config").toUtf8()) &&
            qputenv("XDG_DATA_HOME", home.filePath(".local/share").toUtf8()) &&
            qputenv("XDG_CACHE_HOME", home.filePath(".cache").toUtf8()) &&
